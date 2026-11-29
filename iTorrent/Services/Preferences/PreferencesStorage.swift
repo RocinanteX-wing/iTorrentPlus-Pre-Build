@@ -74,6 +74,11 @@ class PreferencesStorage: Resolvable {
     @UserDefaultItem("preferencesTrackersAutoaddingEnabled", false) var isTrackersAutoaddingEnabled: Bool
 
     @UserDefaultItem("preferencesIsCellularEnabled", false) var isCellularEnabled: Bool
+
+    // HTTP/HTTPS downloads (HttpDownloadCore). Settings screens arrive in Phase 4, step 3.
+    @UserDefaultItem("httpDefaultConnections", 4) var httpDefaultConnections: Int
+    @UserDefaultItem("httpMaxSimultaneousDownloads", 3) var httpMaxSimultaneousDownloads: Int
+    @UserDefaultItem("httpAllowPlainHTTP", true) var httpAllowPlainHTTP: Bool
     @UserDefaultItem("preferencesUseAllAvailableInterfaces", false) var useAllAvailableInterfaces: Bool
 
     @UserDefaultItem("preferencesConnectionDht", true) var isDhtEnabled: Bool

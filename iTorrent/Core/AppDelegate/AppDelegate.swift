@@ -14,6 +14,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         LiveActivityService.endPreviousLiveActivities()
         registerPushNotifications(application)
         registerBackgroundRefresh()
+        registerHttpDownloads()
         return true
     }
 

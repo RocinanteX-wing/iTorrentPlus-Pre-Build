@@ -551,6 +551,7 @@
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		7C92760D2F7C321A0081CA19 /* AirPlay */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = AirPlay; sourceTree = "<group>"; };
+		7E00A0012F00000100E20001 /* HttpDownloads */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = HttpDownloads; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1387,6 +1388,7 @@
 				7C5FBE182BBC91E70069E5A0 /* NetworkMonitoringService.swift */,
 				D1352D2B2BBD6E0E00104E7B /* MemorySpaceManager.swift */,
 				D1352D3B2BBD7F8800104E7B /* TorrentMonitoringService.swift */,
+				7E00A0012F00000100E20001 /* HttpDownloads */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -1677,6 +1679,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				7C92760D2F7C321A0081CA19 /* AirPlay */,
+				7E00A0012F00000100E20001 /* HttpDownloads */,
 			);
 			name = iTorrent;
 			packageProductDependencies = (
