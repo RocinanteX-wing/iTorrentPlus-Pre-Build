@@ -69,6 +69,14 @@
 		<string>fetch</string>
 		<string>processing</string>
 	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<!-- Plain http:// download links are allowed on purpose (decision D6) and are marked "Not encrypted" in the app. HTTPS certificate validation is not affected. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UTImportedTypeDeclarations</key>
