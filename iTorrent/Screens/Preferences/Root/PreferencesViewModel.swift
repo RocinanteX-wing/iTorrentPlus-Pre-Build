@@ -161,7 +161,7 @@ private extension PreferencesViewModel {
         let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown"
         let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown"
         let libtorrentVersion = TorrentService.version
-        let version = "iTorrent: v\(appVersion)-\(appBuild) | LibTorrent: v\(libtorrentVersion)"
+        let version = "iTorrent+: v\(appVersion)-\(appBuild) | LibTorrent: v\(libtorrentVersion)\nBased on iTorrent by XITRIX"
         sections.append(.init(id: "version", header: %"preferences.version", footer: version, style: .insetGrouped) {
             PRButtonViewModel(with: .init(title: %"preferences.version.github", value: Just(%"common.open").eraseToAnyPublisher(), selectAction: { [unowned self] in
                 UIApplication.shared.open(.init(string: "https://github.com/XITRIX/iTorrent")!)

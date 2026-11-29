@@ -87,7 +87,7 @@
                         <barButtonItem systemItem="flexibleSpace" id="XPR-wn-2OI"/>
                         <barButtonItem title="Item" image="gearshape.fill" catalog="system" id="qMc-KD-V1h"/>
                     </toolbarItems>
-                    <navigationItem key="navigationItem" title="iTorrent" largeTitleDisplayMode="always" id="bmc-yK-sej">
+                    <navigationItem key="navigationItem" title="iTorrent+" largeTitleDisplayMode="always" id="bmc-yK-sej">
                         <barButtonItem key="leftBarButtonItem" systemItem="edit" id="Pfp-Zv-tlg"/>
                         <rightBarButtonItems>
                             <barButtonItem image="ic_sort" id="f0u-aT-hV9"/>

@@ -1,3 +1,5 @@
+> **iTorrent+** is a personal fork of [iTorrent](https://github.com/XITRIX/iTorrent) by XITRIX (MIT licence). It adds HTTP/HTTPS downloads next to torrents. Everything below is the original project's README.
+
 [AltStore Classic Button]: https://img.shields.io/badge/Download-AltStore_Classic-green?style=flat
 [AltStore Classic Link]: https://intradeus.github.io/http-protocol-redirector?r=altstore-classic://source?url=https://xitrix.github.io/iTorrent/AltStore.json 'Download with AltStore Classic.'
 

@@ -4,7 +4,7 @@ Local HTTP test server for HttpDownloadCore (standard library only; runs on Wind
 
     python http_test_server.py --port 8099
 
-Then download  http://<your-pc-ip>:8099/file/<size-in-bytes>[?option&option...]  with iTorrent Enhanced.
+Then download  http://<your-pc-ip>:8099/file/<size-in-bytes>[?option&option...]  with iTorrent+.
 The body is deterministic and position-dependent (4 KiB blocks holding their own block number), so any
 reordered, duplicated, shifted or missing chunk changes the bytes.  GET /hash/<size>?seed=N returns the SHA-256
 that a correct download must have.  GET /log shows what the server saw, GET /reset clears the log.

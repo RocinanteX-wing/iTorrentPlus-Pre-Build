@@ -18,13 +18,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "iTorrent"
+            "value" : "iTorrent+"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iTorrent"
+            "value" : "iTorrent+"
           }
         }
       }
@@ -36,7 +36,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "iTorrent uses the local network to discover playback devices and cast video on your network."
+            "value" : "iTorrent+ uses the local network to discover playback devices and cast video on your network."
           }
         }
       }

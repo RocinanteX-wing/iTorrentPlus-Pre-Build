@@ -7,7 +7,7 @@
 		<string>com.xitrix.itorrent.refresh</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>iTorrent Enhanced</string>
+	<string>iTorrent+</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

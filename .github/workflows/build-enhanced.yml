@@ -1,12 +1,12 @@
-# Step 2.2 verification build: iTorrent Enhanced (unsigned).
+# Step 2.2 verification build: iTorrent+ (unsigned).
 #
 # Builds the modified project (new identity, iOS 18.0 target, Firebase / Remote Config / ads removed)
 # and checks the result. No Apple credentials, certificates, provisioning profiles or secrets are used.
 # This is a Phase 2 check, not the final release pipeline (that is Phase 6).
 #
-# Run manually: GitHub > Actions > "Build iTorrent Enhanced (unsigned)" > Run workflow.
+# Run manually: GitHub > Actions > "Build iTorrent+ (unsigned)" > Run workflow.
 
-name: Build iTorrent Enhanced (unsigned)
+name: Build iTorrent+ (unsigned)
 
 on:
   workflow_dispatch:
@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build iTorrent Enhanced (unsigned)
+    name: Build iTorrent+ (unsigned)
     runs-on: xcode-27
     timeout-minutes: 150
     defaults:
@@ -42,7 +42,7 @@ jobs:
       BUILD_ROOT: ${{ github.workspace }}/_ci
       XCODE_APP: ${{ inputs.xcode_app }}
       EXPECTED_BUNDLE_ID: com.rocinantexwing.itorrentenhanced
-      EXPECTED_DISPLAY_NAME: iTorrent Enhanced
+      EXPECTED_DISPLAY_NAME: iTorrent+
       EXPECTED_MIN_OS: "18.0"
 
     steps:
@@ -203,16 +203,16 @@ jobs:
           APP="$(cat "$BUILD_ROOT/app_path.txt")"
           rm -rf "$BUILD_ROOT/ipa" && mkdir -p "$BUILD_ROOT/ipa/Payload"
           cp -R "$APP" "$BUILD_ROOT/ipa/Payload/"
-          (cd "$BUILD_ROOT/ipa" && zip -qry "../iTorrent-Enhanced-unsigned.ipa" Payload)
-          ls -lh "$BUILD_ROOT/iTorrent-Enhanced-unsigned.ipa"
-          shasum -a 256 "$BUILD_ROOT/iTorrent-Enhanced-unsigned.ipa"
-          unzip -l "$BUILD_ROOT/iTorrent-Enhanced-unsigned.ipa" | grep -E "Payload/[^/]+\.app/(Info.plist|PlugIns/[^/]+/Info.plist)$"
+          (cd "$BUILD_ROOT/ipa" && zip -qry "../iTorrentPlus-unsigned.ipa" Payload)
+          ls -lh "$BUILD_ROOT/iTorrentPlus-unsigned.ipa"
+          shasum -a 256 "$BUILD_ROOT/iTorrentPlus-unsigned.ipa"
+          unzip -l "$BUILD_ROOT/iTorrentPlus-unsigned.ipa" | grep -E "Payload/[^/]+\.app/(Info.plist|PlugIns/[^/]+/Info.plist)$"
 
       - name: Job summary
         if: always()
         run: |
           {
-            echo "### Build iTorrent Enhanced (unsigned)"
+            echo "### Build iTorrent+ (unsigned)"
             echo "- Commit: \`${GITHUB_SHA}\`"
             echo "- Xcode: $(xcodebuild -version | tr '\n' ' ')"
             echo "- iOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
@@ -223,8 +223,8 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: iTorrent-Enhanced-unsigned-ipa
-          path: ${{ env.BUILD_ROOT }}/iTorrent-Enhanced-unsigned.ipa
+          name: iTorrentPlus-unsigned-ipa
+          path: ${{ env.BUILD_ROOT }}/iTorrentPlus-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
 
