@@ -74,7 +74,7 @@ class TorrentListViewModel: BaseViewModel {
 
             Publishers.combineLatest(
                 torrentSectionChanged,
-                TorrentService.shared.$torrents.map { Array($0.values) },
+                Self.listSource,
                 $searchQuery,
                 $searchPresented,
                 sortingType,
@@ -82,14 +82,22 @@ class TorrentListViewModel: BaseViewModel {
                 isGroupedByState,
                 groupsSortingArray,
                 $filter
-            ) { _, torrentHandles, searchQuery, searchPresented, sortingType, sortingReverced, isGrouping, sortingArray, filter in
-                var torrentHandles = torrentHandles
+            ) { _, source, searchQuery, searchPresented, sortingType, sortingReverced, isGrouping, sortingArray, filter in
+                var torrentHandles = source.torrents
+                var httpEntries = source.http
                 if !searchQuery.isEmpty {
                     torrentHandles = torrentHandles.filter { Self.searchFilter($0.snapshot.name, by: searchQuery) }
+                    httpEntries = httpEntries.filter { Self.searchFilter($0.filename, by: searchQuery) }
                 }
-                return (torrentHandles.sorted(by: sortingType, reverced: sortingReverced), isGrouping, sortingArray, filter, searchPresented)
+                return (torrentHandles.sorted(by: sortingType, reverced: sortingReverced), httpEntries, sortingType, sortingReverced, isGrouping, sortingArray, filter, searchPresented)
             }
-            .map { [unowned self] torrents, isGrouping, sortingArray, filter, searchPresented in
+            .map { [unowned self] torrents, http, sortingType, sortingReverced, isGrouping, sortingArray, filter, searchPresented in
+                if !http.isEmpty {
+                    // HTTP downloads exist: sort, filter and group them together with the torrents (TorrentListViewModel+Http.swift).
+                    // Without any, the original code below runs unchanged.
+                    return makeMixedSections(torrents: torrents, http: http, sorting: sortingType, reverced: sortingReverced,
+                                             isGrouping: isGrouping, sortingArray: sortingArray, filter: filter, searchPresented: searchPresented)
+                }
                 if isGrouping {
                     return makeGroupedSections(with: torrents, by: sortingArray)
                 } else {
@@ -190,8 +198,13 @@ extension TorrentListViewModel {
     func updateFilterNames() {
         let dictionary = [TorrentHandle.State: [TorrentHandle]](grouping: TorrentService.shared.torrents.values, by: \.snapshot.friendlyState)
 
-        let allCount = TorrentService.shared.torrents.values.count
-        filterButtons = ["\(%"common.all")\(allCount > 0 ? " (\(TorrentService.shared.torrents.values.count))" : "")"] + TorrentHandle.State.filterArray.map { "\($0.name)\(dictionary[$0].map { " (\($0.count))" } ?? "")" }
+        let httpCounts = httpFilterCounts()
+        let allCount = TorrentService.shared.torrents.values.count + httpCounts.values.reduce(0, +)
+        let chips = TorrentHandle.State.filterArray.map { state -> String in
+            let count = (dictionary[state]?.count ?? 0) + (httpCounts[state] ?? 0)
+            return "\(state.name)\(count > 0 ? " (\(count))" : "")"
+        }
+        filterButtons = ["\(%"common.all")\(allCount > 0 ? " (\(allCount))" : "")"] + chips
     }
 }
 

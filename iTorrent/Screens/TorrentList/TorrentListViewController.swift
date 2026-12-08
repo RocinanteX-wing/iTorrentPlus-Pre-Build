@@ -133,6 +133,11 @@ class TorrentListViewController<VM: TorrentListViewModel>: BaseViewController<VM
             guard indexPaths.count > 0 else { return nil }
 
             if indexPaths.count == 1 {
+                if let indexPath = indexPaths.first,
+                   let httpItem = viewModel.sections[indexPath.section].items[indexPath.item] as? HttpDownloadListItemViewModel
+                {
+                    return httpItem.contextMenuConfiguration()
+                }
                 guard let indexPath = indexPaths.first,
                       let torrentHandle = (viewModel.sections[indexPath.section].items[indexPath.item] as? TorrentListItemViewModel)?.torrentHandle
                 else { return nil }
@@ -159,6 +164,7 @@ class TorrentListViewController<VM: TorrentListViewModel>: BaseViewController<VM
                 }
             } else {
                 let handles = indexPaths.compactMap { indexPath in (viewModel.sections[indexPath.section].items[indexPath.item] as? TorrentListItemViewModel)?.torrentHandle }
+                guard !handles.isEmpty else { return nil }
                 return UIContextMenuConfiguration {
                     nil
                 } actionProvider: { _ in
