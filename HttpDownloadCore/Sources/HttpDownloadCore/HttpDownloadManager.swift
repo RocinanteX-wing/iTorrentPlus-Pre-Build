@@ -25,6 +25,11 @@ public actor HttpDownloadManager {
     private var probeAttempts: [UUID: Int] = [:]
     private var restartIfChanged: Set<UUID> = []
     private var assembling: Set<UUID> = []
+    /// Downloads removed while their file was being assembled (id -> also delete the finished file).
+    /// The assembly task cannot be stopped, so `assemblyFinished` tidies up once it ends.
+    private var removedWhileAssembling: [UUID: Bool] = [:]
+    /// Test seam: awaited by an assembly task before it starts. Nil in production.
+    var assemblyGate: (@Sendable () async -> Void)?
     private var assemblyAttempts: [UUID: Int] = [:]
     private var eventTask: Task<Void, Never>?
     private var persistTask: Task<Void, Never>?
@@ -140,10 +145,15 @@ public actor HttpDownloadManager {
     public func remove(_ id: UUID, deleteFiles: Bool) throws {
         let r = try require(id)
         stopWork(id)
-        persistence.removeParts(for: id)
+        if assembling.contains(id) {
+            // The parts are still being read and the final file is still being written: leave both to `assemblyFinished`.
+            removedWhileAssembling[id] = deleteFiles
+        } else {
+            persistence.removeParts(for: id)
+        }
         if deleteFiles, let name = r.finalFilename { try? FileManager.default.removeItem(at: downloadsDirectory.appendingPathComponent(name)) }
         records[id] = nil; order.removeAll { $0 == id }
-        inFlight[id] = nil; probeAttempts[id] = nil; assemblyAttempts[id] = nil; assembling.remove(id)
+        inFlight[id] = nil; probeAttempts[id] = nil; assemblyAttempts[id] = nil
         statistics.remove(id: id)
         persistNow(); publish(force: true); schedule()
     }
@@ -156,6 +166,10 @@ public actor HttpDownloadManager {
 
     /// Writes the queue to disk now (also used by tests and when the app is about to be suspended).
     public func flush() { persistNow() }
+
+    // Test seams (internal).
+    func setAssemblyGate(_ gate: (@Sendable () async -> Void)?) { assemblyGate = gate }
+    var pendingAssemblyCount: Int { assembling.count }
 
     // MARK: scheduling
 
@@ -466,7 +480,9 @@ public actor HttpDownloadManager {
         let available = (try? spaceGuard.provider.availableBytes(at: downloadsDirectory)) ?? 0
         let policy: PartPolicy = available >= needed ? .keepUntilFinished : .consumeAsWritten
         persistNow(); publish(force: true)
+        let gate = assemblyGate
         Task.detached { [weak self] in
+            await gate?()
             let outcome: Result<URL, Error>
             do {
                 let url = try FileAssembler().assemble(parts: parts, expectedTotal: total, finalDirectory: finalDir,
@@ -479,6 +495,12 @@ public actor HttpDownloadManager {
 
     private func assemblyFinished(_ id: UUID, _ outcome: Result<URL, Error>) {
         assembling.remove(id)
+        if let deleteFiles = removedWhileAssembling.removeValue(forKey: id) {
+            // The download was removed while its file was being assembled.
+            persistence.removeParts(for: id)
+            if deleteFiles, case .success(let url) = outcome { try? FileManager.default.removeItem(at: url) }
+            return
+        }
         guard var r = records[id] else { return }
         switch outcome {
         case .success(let url):
