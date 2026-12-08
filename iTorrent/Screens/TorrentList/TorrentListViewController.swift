@@ -94,7 +94,7 @@ class TorrentListViewController<VM: TorrentListViewModel>: BaseViewController<VM
                 present(makeMagnetAlert(), animated: true)
             },
             UIAction(title: %"list.add.url", image: .init(systemName: "link.badge.plus")) { [unowned self] _ in
-                present(makeUrlAlert(), animated: true)
+                presentAddLinks()
             }
         ])
 
@@ -411,38 +411,6 @@ private extension TorrentListViewController {
             }
 
             TorrentService.shared.addTorrent(by: magnet)
-        }, isPrimary: true)
-        return alert
-    }
-
-    func makeUrlAlert() -> UIAlertController {
-        let alert = UIAlertController(title: %"list.add.url.title", message: %"list.add.url.message", preferredStyle: .alert)
-
-        alert.addTextField { textField in
-            textField.placeholder = %"list.add.url.placeholder"
-        }
-
-        alert.addAction(.init(title: %"common.cancel", style: .cancel))
-        alert.addAction(.init(title: %"common.ok", style: .default) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard let text = alert.textFields?.first?.text,
-                      let url = URL(string: text),
-                      ["http", "https"].contains(url.scheme?.lowercased())
-                else {
-                    let alert = UIAlertController(title: %"common.error", message: %"list.add.url.error", preferredStyle: .alert)
-                    alert.addAction(.init(title: %"common.close", style: .cancel))
-                    present(alert, animated: true)
-                    return
-                }
-
-                do {
-                    let torrentFile = try await TorrentFile.download(from: url)
-                    TorrentAddViewModel.present(with: torrentFile, from: self)
-                } catch {
-                    presentRemoteTorrentDownloadError(error, url: url)
-                }
-            }
         }, isPrimary: true)
         return alert
     }

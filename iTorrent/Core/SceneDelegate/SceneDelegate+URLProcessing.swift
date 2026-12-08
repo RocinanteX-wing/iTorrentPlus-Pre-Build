@@ -62,6 +62,9 @@ private extension SceneDelegate {
               let rootViewController = window?.rootViewController?.topPresented
         else { return false }
 
+        // Links to ordinary files become HTTP downloads; links to .torrent files continue below, as before.
+        if await rootViewController.addHttpDownloadUnlessTorrent(url) { return true }
+
         do {
             let torrentFile = try await TorrentFile.download(from: url)
             TorrentAddViewModel.present(with: torrentFile, from: rootViewController)
