@@ -13,16 +13,19 @@ import OSLog
 /// App-level owner of the HTTP download engine.
 ///
 /// Step 1 of Phase 4: the engine is created and started at launch, attached to a background `URLSession`,
-/// and follows iTorrent's own settings (cellular access). There is no user interface for it yet, and
-/// nothing here touches the torrent engine. If the engine cannot be set up, `isAvailable` is false and
-/// the rest of the app behaves exactly as before.
-final class HttpDownloadService {
+/// and follows iTorrent's own settings (cellular access). Step 2 adds what the list rows and the add-links
+/// flow need (commands, link check, list entries). Nothing here touches the torrent engine. If the engine
+/// cannot be set up, `isAvailable` is false and the rest of the app behaves exactly as before.
+///
+/// Safe to use from any thread: the engine is an actor, the record publisher is a thread-safe subject, and the
+/// one piece of mutable state (`cancellables`) is only touched by the first `start()` call.
+final class HttpDownloadService: @unchecked Sendable {
     static let shared = HttpDownloadService()
 
     /// Stable for the lifetime of an installation: iOS uses it to hand finished transfers back after a relaunch.
     static var sessionIdentifier: String { "\(Bundle.main.bundleIdentifier ?? "iTorrentPlus").http-downloads" }
 
-    /// Snapshots of the HTTP queue. Delivered on an arbitrary thread: UI code must `receive(on: DispatchQueue.main)`.
+    /// Snapshots of the HTTP queue, delivered on the main thread. A new subscriber gets the current value at once.
     var records: AnyPublisher<[HttpDownloadRecord], Never> { recordsSubject.eraseToAnyPublisher() }
     var currentRecords: [HttpDownloadRecord] { recordsSubject.value }
 
@@ -74,12 +77,14 @@ final class HttpDownloadService {
         transport.activate()
         observeSettings(manager)
 
-        let subject = recordsSubject
-        Task {
+        // `self` is Sendable (see the class comment), which also avoids capturing the non-Sendable subject.
+        // Snapshots are delivered on the main thread so that list code can use them directly.
+        Task { [self] in
             await manager.start()
-            subject.send(await manager.snapshot())
+            let initial = await manager.snapshot()
+            await MainActor.run { recordsSubject.send(initial) }
             for await snapshot in manager.updates {
-                subject.send(snapshot)
+                await MainActor.run { recordsSubject.send(snapshot) }
             }
         }
 
@@ -98,6 +103,55 @@ final class HttpDownloadService {
         }
         start()
         transport.setBackgroundEventsCompletionHandler { completionHandler() }
+    }
+
+    // MARK: - List support (Phase 4, step 2)
+
+    /// What decides where each download appears in the list. Progress is left out on purpose, so the list is not
+    /// rebuilt at the engine's progress rate. Delivered on the main thread, current value first.
+    var listEntries: AnyPublisher<[HttpListEntry], Never> {
+        recordsSubject
+            .map { records in records.map { HttpListEntry($0) } }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+
+    // MARK: - Commands (used by the list rows and the add-links flow)
+
+    /// Queues a download. Throws `HttpDownloadError` (duplicate, plain HTTP turned off, unsupported URL) or
+    /// `LinkIntakeError.engineUnavailable`.
+    @discardableResult
+    func add(url: URL) async throws -> UUID {
+        let manager = try requireManager()
+        start()
+        return try await manager.add(url: url)
+    }
+
+    func pause(_ id: UUID) async throws { try await requireManager().pause(id) }
+    func resume(_ id: UUID) async throws { try await requireManager().resume(id) }
+    func remove(_ id: UUID, deleteFiles: Bool) async throws { try await requireManager().remove(id, deleteFiles: deleteFiles) }
+
+    /// Speed and time left, as the engine measures them.
+    func statistics(for id: UUID) async -> DownloadStatistics? {
+        guard let manager else { return nil }
+        return await manager.statistics(for: id)
+    }
+
+    /// Asks the server what a link is without downloading it (the same two header-only requests the engine makes
+    /// before a download). Nothing is sent for plain http:// links while plain HTTP is turned off.
+    func probeOutcome(for url: URL) async -> LinkProbeOutcome {
+        guard let transport else { return .unknown }
+        let preferences = PreferencesStorage.shared
+        if url.scheme?.lowercased() == "http", !preferences.httpAllowPlainHTTP { return .unknown }
+        let responses = await transport.probe(url: url, headers: [:], allowsCellular: preferences.isCellularEnabled)
+        guard let result = try? ProbeInterpreter.interpret(head: responses.head, rangeProbe: responses.rangeProbe, requestedURL: url)
+        else { return .unknown }
+        return LinkClassifier.outcome(of: result)
+    }
+
+    private func requireManager() throws -> HttpDownloadManager {
+        guard let manager else { throw LinkIntakeError.engineUnavailable }
+        return manager
     }
 
     // MARK: - Settings

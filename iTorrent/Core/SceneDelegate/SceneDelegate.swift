@@ -37,6 +37,7 @@ class SceneDelegate: MvvmSceneDelegate {
     override func routing(in router: Router) {
         // MARK: Cells
         router.register(TorrentListItemView.self)
+        router.register(HttpDownloadListItemView.self)
         router.register(TorrentDetailProgressCellView.self)
 
         router.register(RssFeedCell.self)
