@@ -141,6 +141,7 @@ extension TorrentListViewModel {
     }
 
     func resumeAllSelected(at indexPaths: [IndexPath]) {
+        resumeSelectedHttpDownloads(at: indexPaths)
         let torrentModels = indexPaths.compactMap { sections[$0.section].items[$0.item] as? TorrentListItemViewModel }
         torrentModels.forEach { 
             guard $0.torrentHandle.snapshot.canResume else { return }
@@ -149,12 +150,15 @@ extension TorrentListViewModel {
     }
 
     func pauseAllSelected(at indexPaths: [IndexPath]) {
+        pauseSelectedHttpDownloads(at: indexPaths)
         let torrentModels = indexPaths.compactMap { sections[$0.section].items[$0.item] as? TorrentListItemViewModel }
         torrentModels.forEach { $0.torrentHandle.pause() }
     }
 
     func rehashAllSelected(at indexPaths: [IndexPath]) {
+        retrySelectedHttpDownloads(at: indexPaths)
         let torrentModels = indexPaths.compactMap { sections[$0.section].items[$0.item] as? TorrentListItemViewModel }
+        guard !torrentModels.isEmpty else { return }
 
         alert(title: %"details.rehash.title", message: %"details.rehash.message", actions: [
             .init(title: %"common.cancel", style: .cancel),
@@ -165,6 +169,7 @@ extension TorrentListViewModel {
     }
 
     func deleteAllSelected(at indexPaths: [IndexPath]) {
+        if deleteSelectedHttpDownloads(at: indexPaths) { return }
         let torrentModels = indexPaths.compactMap { sections[$0.section].items[$0.item] as? TorrentListItemViewModel }
         let message = torrentModels.map { $0.torrentHandle.snapshot.name }.joined(separator: "\n\n")
 
