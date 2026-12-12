@@ -179,7 +179,7 @@ jobs:
           [ "$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsArbitraryLoads' "$APP/Info.plist")" = "true" ] || fail "plain-HTTP exception missing"
           [ "$(pb LSSupportsOpeningDocumentsInPlace)" = "true" ] || fail "Files setting missing"
           [ "$(pb UIFileSharingEnabled)" = "true" ] || fail "file sharing disabled"
-          strings "$APP/$EXE" | grep -q HttpDownloadService || echo "::warning::HttpDownloadService symbol not found in the binary"
+          strings "$APP/$EXE" | grep -q -F '.http-downloads' || echo "::warning::HTTP download engine marker (.http-downloads) not found in the binary"
 
           echo "--- PlugIns:"
           ls -1 "$APP/PlugIns"
