@@ -149,6 +149,9 @@ private extension PreferencesViewModel {
             PRButtonViewModel(with: .init(title: %"preferences.network.connection", accessories: [.disclosureIndicator()]) { [unowned self] in
                 navigate(to: ConnectionPreferencesViewModel.self, by: .show)
             })
+            PRButtonViewModel(with: .init(title: "HTTP downloads", accessories: [.disclosureIndicator()]) { [unowned self] in
+                navigate(to: HttpDownloadsPreferencesViewModel.self, by: .show)
+            })
         })
 
         sections.append(.init(id: "notifications", header: %"preferences.notifications") {

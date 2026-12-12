@@ -71,6 +71,7 @@ class SceneDelegate: MvvmSceneDelegate {
         router.register(TrackersListPreferencesViewController.self)
         router.register(TrackersListDetailsPreferencesViewController.self)
         router.register(BasePreferencesViewController<ConnectionPreferencesViewModel>.self)
+        router.register(BasePreferencesViewController<HttpDownloadsPreferencesViewModel>.self)
         router.register(BasePreferencesViewController<FileSharingPreferencesViewModel>.self)
         router.register(PreferencesSectionGroupingViewController.self)
         router.register(PatreonPreferencesViewController.self)
