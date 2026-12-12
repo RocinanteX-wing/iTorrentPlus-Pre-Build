@@ -4,17 +4,19 @@
 //
 //  One row of the main list for an HTTP/HTTPS download. It follows the torrent row (TorrentListItemViewModel):
 //  it identifies itself by its download, updates itself while the engine reports progress, and never makes the
-//  list rebuild at the progress rate.
+//  list rebuild at the progress rate. A tap opens the details screen (HttpDownloadDetailsViewModel).
+//
+//  Its state is only touched on the main thread (UI callbacks and a main-thread subscription), which is why the
+//  class can be marked Sendable.
 //
 
 import Combine
 import HttpDownloadCore
-import LibTorrent
 import MvvmFoundation
 import SwiftUI
 import UIKit
 
-class HttpDownloadListItemViewModel: BaseViewModelWith<HttpListEntry>, MvvmSelectableProtocol, ObservableObject, Identifiable {
+class HttpDownloadListItemViewModel: BaseViewModelWith<HttpListEntry>, MvvmSelectableProtocol, ObservableObject, Identifiable, @unchecked Sendable {
     enum Problem {
         case none
         case attention
@@ -40,7 +42,7 @@ class HttpDownloadListItemViewModel: BaseViewModelWith<HttpListEntry>, MvvmSelec
         downloadID = model.id
         title = model.filename
         isInsecure = model.isInsecure
-        record = HttpDownloadService.shared.currentRecords.first { $0.id == model.id }
+        record = HttpDownloadService.shared.record(for: model.id)
         updateUI()
 
         let id = model.id
@@ -56,7 +58,7 @@ class HttpDownloadListItemViewModel: BaseViewModelWith<HttpListEntry>, MvvmSelec
         }
 
         selectAction = { [weak self] in
-            self?.showActions()
+            self?.showDetails()
         }
     }
 
@@ -67,33 +69,16 @@ class HttpDownloadListItemViewModel: BaseViewModelWith<HttpListEntry>, MvvmSelec
 
 // MARK: - Actions
 extension HttpDownloadListItemViewModel {
-    /// Tap on the row: what can be done with this download, as a small sheet. (A details screen comes with a later step.)
-    func showActions() {
-        guard let record else { return }
-        var actions: [MvvmAlertAction] = []
-        if record.status.httpCanPause {
-            actions.append(.init(title: %"details.pause", style: .default, action: { [weak self] in self?.pause() }))
-        }
-        if record.status.httpCanResume {
-            actions.append(.init(title: %"details.start", style: .default, action: { [weak self] in self?.resume() }))
-        }
-        actions.append(.init(title: %"common.delete", style: .destructive, action: { [weak self] in self?.confirmRemove() }))
-        actions.append(.init(title: %"common.cancel", style: .cancel, isPrimary: true))
-        alert(title: record.filename, message: detailsMessage(for: record), style: .actionSheet, actions: actions)
+    func showDetails() {
+        navigate(to: HttpDownloadDetailsViewModel.self, with: downloadID, by: .detail(asRoot: true))
     }
 
-    /// Swipe and menu entry. Finished downloads can keep their file; unfinished ones only have partial data.
+    /// Swipe and menu entry.
     func confirmRemove() {
         guard let record else { return }
-        var actions: [MvvmAlertAction] = []
-        if record.status == .completed || record.status == .assembling {
-            actions.append(.init(title: "Remove and Delete File", style: .destructive, action: { [weak self] in self?.remove(deleteFile: true) }))
-            actions.append(.init(title: "Remove, Keep File", style: .default, action: { [weak self] in self?.remove(deleteFile: false) }))
-        } else {
-            actions.append(.init(title: %"common.delete", style: .destructive, action: { [weak self] in self?.remove(deleteFile: true) }))
+        confirmHttpRemoval(of: record) { [weak self] deleteFile in
+            self?.remove(deleteFile: deleteFile)
         }
-        actions.append(.init(title: %"common.cancel", style: .cancel, isPrimary: true))
-        alert(title: "Remove download?", message: record.filename, actions: actions)
     }
 
     func contextMenuConfiguration() -> UIContextMenuConfiguration {
@@ -105,12 +90,16 @@ extension HttpDownloadListItemViewModel {
             let resume = UIAction(title: %"details.start", image: .init(systemName: "play.fill"), attributes: record.status.httpCanResume ? [] : .hidden, handler: { [weak self] _ in
                 self?.resume()
             })
+            let retry = UIAction(title: "Retry", image: .init(systemName: "arrow.clockwise"), attributes: record.status.httpCanRetry ? [] : .hidden, handler: { [weak self] _ in
+                self?.retry()
+            })
             let delete = UIAction(title: %"common.delete", image: UIImage(systemName: "trash.fill"), attributes: .destructive) { [weak self] _ in
                 self?.confirmRemove()
             }
             return UIMenu(title: record.filename, children: [
                 pause,
                 resume,
+                retry,
                 UIMenu(options: .displayInline, children: [delete])
             ])
         }
@@ -122,6 +111,10 @@ extension HttpDownloadListItemViewModel {
 
     func resume() {
         run { try await HttpDownloadService.shared.resume($0) }
+    }
+
+    func retry() {
+        run { try await HttpDownloadService.shared.retry($0) }
     }
 
     private func remove(deleteFile: Bool) {
@@ -141,24 +134,7 @@ extension HttpDownloadListItemViewModel {
 
     @MainActor
     private func presentError(_ error: Error) {
-        let message: String
-        switch error {
-        case HttpDownloadError.invalidState(let reason):
-            message = String(reason.prefix(1)).uppercased() + String(reason.dropFirst()) + "."
-        case HttpDownloadError.unknownDownload:
-            message = "This download no longer exists."
-        case LinkIntakeError.engineUnavailable:
-            message = "HTTP downloads are not available on this device."
-        default:
-            message = "The action could not be completed."
-        }
-        alert(title: %"common.error", message: message, actions: [.init(title: %"common.close", style: .cancel)])
-    }
-
-    private func detailsMessage(for record: HttpDownloadRecord) -> String {
-        var lines = [URLRedaction.host(record.originalURL), statusText, progressText]
-        if record.isInsecure { lines.append("Not encrypted (plain HTTP)") }
-        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+        alert(title: %"common.error", message: HttpDownloadErrorText.message(for: error), actions: [.init(title: %"common.close", style: .cancel)])
     }
 }
 
@@ -174,40 +150,23 @@ private extension HttpDownloadListItemViewModel {
         isInsecure = record.isInsecure
         progress = record.fractionCompleted ?? 0
 
-        let done = UInt64(max(0, record.downloadedBytes)).bitrateToHumanReadable
-        if let total = record.totalBytes, total > 0 {
-            let percent = "\(String(format: "%.2f", progress * 100))%"
-            let totalText = UInt64(total).bitrateToHumanReadable
-            progressText = %"\(done) of \(totalText) (\(percent))"
+        if let percent = record.percentText {
+            progressText = %"\(record.downloadedText) of \(record.sizeText) (\(percent))"
         } else {
-            progressText = record.status == .completed ? done : "\(done) (size unknown)"
+            progressText = record.status == .completed ? record.downloadedText : "\(record.downloadedText) (size unknown)"
         }
 
         switch record.status {
-        case .queued:
-            statusText = "Queued"
-        case .probing:
-            statusText = "Checking link..."
         case .downloading:
-            var text = TorrentHandle.State.downloading.name
+            var text = record.stateName
             if let statistics {
-                text += " - ↓ \(statistics.currentSpeed.wholeNumber.bitrateToHumanReadable)/s"
-                // Longer than 100 days is not a useful estimate (and keeps the formatter in a sane range).
-                text += " - \(statistics.eta.flatMap { $0.isFinite && $0 < 8_640_000 ? $0.wholeNumber.timeString : nil } ?? %"time.infinity")"
+                text += " - ↓ \(statistics.speedText) - \(statistics.etaText)"
             }
             statusText = text
-        case .retrying:
-            statusText = "Retrying..."
-        case .assembling:
-            statusText = "Saving file..."
-        case .paused:
-            statusText = TorrentHandle.State.paused.name
-        case .completed:
-            statusText = TorrentHandle.State.finished.name
-        case .failed:
-            statusText = "Failed - \(record.problemDescription ?? "")"
-        case .needsAttention:
-            statusText = "Needs attention - \(record.problemDescription ?? "")"
+        case .failed, .needsAttention:
+            statusText = "\(record.stateName) - \(record.problemDescription ?? "")"
+        default:
+            statusText = record.stateName
         }
 
         switch record.status {
@@ -237,13 +196,5 @@ private extension HttpDownloadListItemViewModel {
         isRefreshingStatistics = false
         self.statistics = statistics
         updateUI()
-    }
-}
-
-private extension Double {
-    /// Rounded, never negative, and safe for NaN and infinity (a plain `UInt64(_:)` would crash on them).
-    var wholeNumber: UInt64 {
-        guard isFinite, self > 0 else { return 0 }
-        return self >= Double(UInt64.max) ? UInt64.max : UInt64(self.rounded())
     }
 }

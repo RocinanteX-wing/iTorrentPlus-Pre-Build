@@ -28,7 +28,12 @@ private extension SceneDelegate {
         let hash = url.absoluteString.replacingOccurrences(of: prefix, with: "")
 
         guard let torrent = TorrentService.shared.torrents.values.first(where: { $0.snapshot.infoHashes.best.hex == hash })
-        else { return false }
+        else {
+            // The Live Activity of an HTTP download carries the download's id instead of an info hash.
+            guard let id = UUID(uuidString: hash), HttpDownloadService.shared.record(for: id) != nil else { return false }
+            AppDelegate.showHttpDownloadDetailScreen(id: id)
+            return true
+        }
 
         AppDelegate.showTorrentDetailScreen(with: torrent)
         return true

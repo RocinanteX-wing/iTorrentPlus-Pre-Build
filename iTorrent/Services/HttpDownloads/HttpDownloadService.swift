@@ -29,8 +29,20 @@ final class HttpDownloadService: @unchecked Sendable {
     var records: AnyPublisher<[HttpDownloadRecord], Never> { recordsSubject.eraseToAnyPublisher() }
     var currentRecords: [HttpDownloadRecord] { recordsSubject.value }
 
+    func record(for id: UUID) -> HttpDownloadRecord? {
+        currentRecords.first { $0.id == id }
+    }
+
+    /// True while the engine is working on at least one download (used to keep the app alive in the background).
+    var hasActiveDownloads: Bool {
+        currentRecords.contains { $0.status.httpLiveActivityPhase != nil }
+    }
+
     /// The App Group usable at run time, or nil. Diagnostic only in this step (see `AppGroupDiagnostics`).
     let appGroup: AppGroupResolution?
+
+    /// The folder finished downloads are saved in (visible in the Files app), or nil if the engine is unavailable.
+    let downloadsDirectory: URL?
 
     /// False if the engine could not be set up (for example, the storage folders cannot be created).
     var isAvailable: Bool { manager != nil }
@@ -59,9 +71,11 @@ final class HttpDownloadService: @unchecked Sendable {
                 downloadsDirectory: environment.downloadsDirectory,
                 settings: Self.settings(from: PreferencesStorage.shared)
             )
+            self.downloadsDirectory = environment.downloadsDirectory
         } catch {
             self.transport = nil
             self.manager = nil
+            self.downloadsDirectory = nil
             logger.error("HTTP downloads are unavailable: \(error.localizedDescription, privacy: .public)")
         }
     }
@@ -130,6 +144,8 @@ final class HttpDownloadService: @unchecked Sendable {
     func pause(_ id: UUID) async throws { try await requireManager().pause(id) }
     func resume(_ id: UUID) async throws { try await requireManager().resume(id) }
     func remove(_ id: UUID, deleteFiles: Bool) async throws { try await requireManager().remove(id, deleteFiles: deleteFiles) }
+    func retry(_ id: UUID) async throws { try await requireManager().retry(id) }
+    func setConnections(_ count: Int, for id: UUID) async throws { try await requireManager().setConnections(id, to: count) }
 
     /// Speed and time left, as the engine measures them.
     func statistics(for id: UUID) async -> DownloadStatistics? {

@@ -59,6 +59,7 @@ class SceneDelegate: MvvmSceneDelegate {
 
         router.register(TorrentListViewController<TorrentListViewModel>.self)
         router.register(TorrentDetailsViewController<TorrentDetailsViewModel>.self)
+        router.register(HttpDownloadDetailsViewController<HttpDownloadDetailsViewModel>.self)
         router.register(TorrentFilesViewController<TorrentFilesViewModel>.self)
         router.register(TorrentAddViewController<TorrentAddViewModel>.self)
         router.register(TorrentTrackersViewController<TorrentTrackersViewModel>.self)

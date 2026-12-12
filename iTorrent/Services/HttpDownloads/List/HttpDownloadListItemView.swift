@@ -79,7 +79,6 @@ struct HttpDownloadListItemView: MvvmSwiftUICellProtocol {
             return .clear
         }
         cell.backgroundConfiguration = config
-        // No disclosure arrow: a tap opens a small action sheet, not a details screen.
-        cell.accessories = [.multiselect(displayed: .whenEditing)]
+        cell.accessories = [.disclosureIndicator(displayed: .whenNotEditing), .multiselect(displayed: .whenEditing)]
     }
 }
