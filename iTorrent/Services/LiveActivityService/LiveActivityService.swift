@@ -94,7 +94,7 @@ extension LiveActivityService {
 }
 
 #if canImport(ActivityKit)
-private final class LiveActivityBackgroundTask: @unchecked Sendable {
+final class LiveActivityBackgroundTask: @unchecked Sendable {
     private let application: UIApplication = .shared
     private let lock = NSLock()
     private var identifier: UIBackgroundTaskIdentifier = .invalid

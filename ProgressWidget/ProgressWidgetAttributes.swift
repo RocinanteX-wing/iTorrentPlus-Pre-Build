@@ -51,7 +51,7 @@ struct ProgressWidgetAttributes: ActivityAttributes {
     }
 
     public struct ContentState: Codable, Hashable {
-        public init(name: String, state: State, progress: Double, downSpeed: UInt64, upSpeed: UInt64, timeRemainig: String, timeStamp: Date, color: Data?) {
+        public init(name: String, state: State, progress: Double, downSpeed: UInt64, upSpeed: UInt64, timeRemainig: String, timeStamp: Date, color: Data?, isDownloadOnly: Bool? = nil) {
             self.name = name
             self.state = state
             self.progress = progress
@@ -60,6 +60,7 @@ struct ProgressWidgetAttributes: ActivityAttributes {
             self.timeRemainig = timeRemainig
             self.timeStamp = timeStamp
             self.color = color
+            self.isDownloadOnly = isDownloadOnly
         }
 
         // Dynamic stateful properties about your activity go here!
@@ -71,6 +72,8 @@ struct ProgressWidgetAttributes: ActivityAttributes {
         public var timeRemainig: String
         public var timeStamp: Date
         public var color: Data?
+        /// True for HTTP downloads, which have nothing to upload (the upload speed is not shown).
+        public var isDownloadOnly: Bool?
     }
 
     // Fixed non-changing properties about your activity go here!

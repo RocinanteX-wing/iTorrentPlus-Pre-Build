@@ -150,8 +150,10 @@ struct ProgressWidgetLiveActivityContent: View {
                     Text(context.state.state.name)
                 case .downloading:
                     Text(String("\(context.state.downSpeed.bitrateToHumanReadable)/s ↓"))
-                    Text(String(" | "))
-                    Text(String("\(context.state.upSpeed.bitrateToHumanReadable)/s ↑"))
+                    if context.state.isDownloadOnly != true {
+                        Text(String(" | "))
+                        Text(String("\(context.state.upSpeed.bitrateToHumanReadable)/s ↑"))
+                    }
                 case .finished:
                     Text(context.state.state.name)
                 case .seeding:
@@ -205,7 +207,9 @@ struct WatchProgressWidgetLiveActivityContent: View {
                 case .downloading:
                     Text(String("\(context.state.downSpeed.bitrateToHumanReadable)/s ↓"))
                     Spacer()
-                    Text(String("\(context.state.upSpeed.bitrateToHumanReadable)/s ↑"))
+                    if context.state.isDownloadOnly != true {
+                        Text(String("\(context.state.upSpeed.bitrateToHumanReadable)/s ↑"))
+                    }
                 case .finished:
                     Text(context.state.state.name)
                     Spacer()
