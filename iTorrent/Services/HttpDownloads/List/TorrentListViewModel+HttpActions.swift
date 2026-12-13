@@ -6,6 +6,7 @@
 //  The torrent actions keep their own code; each one only calls the matching function here first.
 //
 
+import Foundation
 import HttpDownloadCore
 import MvvmFoundation
 
