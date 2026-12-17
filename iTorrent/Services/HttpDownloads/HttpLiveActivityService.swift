@@ -7,7 +7,7 @@
 //  also how a tap on it finds the download (see SceneDelegate+URLProcessing).
 //
 //  An activity exists exactly while the engine is working on a download (HttpLiveActivityPlanner decides that, with tests).
-//  Updates are throttled like the torrent ones. They happen while the app runs; with the app suspended the activity keeps
+//  Updates are limited to one per second. They happen while the app runs; with the app suspended the activity keeps
 //  its last values until the app wakes again (see BackgroundService for when HTTP downloads keep the app awake).
 //
 
@@ -42,7 +42,8 @@ actor HttpLiveActivityService {
         }
     }
 
-    private static let throttleDuration: Int = 5
+    /// At most one update per second (the engine reports about four times a second; the system limits how often an activity may update too).
+    private static let minimumUpdateInterval: TimeInterval = 1
     private static let staleInterval: TimeInterval = 30
     private var throttleMap: [String: Date] = [:]
     private let disposeBag = DisposeBag()
@@ -90,7 +91,7 @@ private extension HttpLiveActivityService {
     @available(iOS 16.1, *)
     func update(_ activity: Activity<ProgressWidgetAttributes>, with record: HttpDownloadRecord) async {
         if let date = throttleMap[activity.attributes.hash],
-           Int(Date.now.timeIntervalSince(date)) <= Self.throttleDuration
+           Date.now.timeIntervalSince(date) < Self.minimumUpdateInterval
         { return }
 
         let state = await contentState(for: record)

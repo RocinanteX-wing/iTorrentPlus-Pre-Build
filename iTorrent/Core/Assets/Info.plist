@@ -105,5 +105,7 @@
 			</dict>
 		</dict>
 	</array>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 </dict>
 </plist>
