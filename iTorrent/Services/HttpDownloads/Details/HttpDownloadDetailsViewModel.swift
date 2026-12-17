@@ -95,7 +95,8 @@ class HttpDownloadDetailsViewModel: BaseCollectionViewModelWith<UUID>, @unchecke
 
     private let sizeModel = DetailCellViewModel(title: "Size")
     private let completedModel = DetailCellViewModel(title: %"details.transfer.completed")
-    private let percentModel = DetailCellViewModel(title: "Progress")
+    // Not "Progress": rows are identified by their title, and the progress cell above already has that title.
+    private let percentModel = DetailCellViewModel(title: "Percent")
     private let activeConnectionsModel = DetailCellViewModel(title: "Active connections")
     private let partsModel = DetailCellViewModel(title: "Parts")
     private let retriesModel = DetailCellViewModel(title: "Retries")
@@ -243,6 +244,13 @@ private extension HttpDownloadDetailsViewModel {
     func reload(with layout: Layout) {
         var sections: [MvvmCollectionSectionModel] = []
         defer { self.sections = sections }
+        defer {
+            #if DEBUG
+            // Rows are identified by their hash (their title). Two rows with the same title would make the collection view drop one.
+            let hashes = sections.flatMap(\.items).map { $0.hashValue }
+            assert(Set(hashes).count == hashes.count, "two rows of the HTTP details screen have the same identity")
+            #endif
+        }
 
         sections.append(.init(id: "state") {
             stateModel
