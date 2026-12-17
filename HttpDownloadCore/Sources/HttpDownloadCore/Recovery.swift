@@ -34,7 +34,12 @@ public enum RecoveryPlanner {
 
         for var r in records {
             switch r.status {
-            case .completed, .failed, .needsAttention, .paused:
+            case .completed:
+                // Finished: its part files were deleted on purpose, so there is nothing to repair. Normalising here would see
+                // every chunk as "missing" and reset it to 0 bytes (the list then showed "0 B of 2.86 GB" after a relaunch).
+                out.append(r); actions[r.id] = RecoveryAction.none
+                continue
+            case .failed, .needsAttention, .paused:
                 // Not running: only repair chunk bookkeeping so a later resume starts from the truth.
                 r.chunks = normalise(r, live: [], partLength: partLength)
                 out.append(r); actions[r.id] = RecoveryAction.none

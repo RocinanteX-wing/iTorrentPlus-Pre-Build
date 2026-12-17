@@ -64,7 +64,9 @@ public struct HttpDownloadRecord: Codable, Identifiable, Sendable, Equatable {
     public var urlKey: String { URLKey.key(for: originalURL) ?? originalURL.absoluteString }
 
     public var downloadedBytes: Int64 {
-        chunks.reduce(into: Int64(0)) { sum, c in
+        // A finished download has everything, whatever its chunk bookkeeping says (records saved by earlier versions lost it on relaunch).
+        if status == .completed, let total = totalBytes, total > 0 { return total }
+        return chunks.reduce(into: Int64(0)) { sum, c in
             switch c.phase {
             case .done: sum += c.length ?? c.bytesReceived
             case .inFlight: sum += min(c.bytesReceived, c.length ?? c.bytesReceived)
