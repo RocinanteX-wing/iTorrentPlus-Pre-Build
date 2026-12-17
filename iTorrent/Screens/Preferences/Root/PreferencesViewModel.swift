@@ -167,15 +167,9 @@ private extension PreferencesViewModel {
         let version = "iTorrent+: v\(appVersion)-\(appBuild) | LibTorrent: v\(libtorrentVersion)\nBased on iTorrent by XITRIX"
         sections.append(.init(id: "version", header: %"preferences.version", footer: version, style: .insetGrouped) {
             PRButtonViewModel(with: .init(title: %"preferences.version.github", value: Just(%"common.open").eraseToAnyPublisher(), selectAction: { [unowned self] in
-                UIApplication.shared.open(.init(string: "https://github.com/XITRIX/iTorrent")!)
+                UIApplication.shared.open(.init(string: "https://github.com/RocinanteX-wing/iTorrentPlus-Pre-Build")!)
                 dismissSelection.send()
             }))
-        })
-
-        sections.append(.init(id: "donations", header: %"preferences.donations") {
-            PRButtonViewModel(with: .init(title: %"preferences.donations.patreon", accessories: [.disclosureIndicator()]) { [unowned self] in
-                navigate(to: PatreonPreferencesViewModel.self, by: .show)
-            })
         })
     }
 

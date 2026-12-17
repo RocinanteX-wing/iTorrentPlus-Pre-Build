@@ -5660,7 +5660,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To add new torrents you can press '+' icon in the bottom-left corner or by opening torrent file directly from Files app or Web Browser"
+            "value" : "Tap '+' in the bottom-left corner to add a torrent file, a magnet link, or a web link to download a file directly. You can also open a torrent file straight from the Files app or your web browser."
           }
         },
         "es" : {
