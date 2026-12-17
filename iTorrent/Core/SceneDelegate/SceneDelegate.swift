@@ -31,6 +31,7 @@ class SceneDelegate: MvvmSceneDelegate {
         container.registerDaemon(factory: WebServerService.init)
         container.registerDaemon(factory: LiveActivityService.init)
         container.registerDaemon(factory: HttpLiveActivityService.init)
+        container.registerDaemon(factory: HttpDownloadMonitoringService.init)
         container.registerDaemon(factory: IntentsService.init)
         container.registerDaemon(factory: CellularNotAllowedOverlay.init)
     }

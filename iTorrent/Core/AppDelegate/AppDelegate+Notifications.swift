@@ -25,9 +25,16 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let hash = response.notification.request.content.userInfo["hash"] as? String,
-              let torrentHandle = TorrentService.shared.torrents.values.first(where: { $0.snapshot.infoHashes.best.hex == hash })
-        else { return }
+        guard let hash = response.notification.request.content.userInfo["hash"] as? String else { return }
+
+        guard let torrentHandle = TorrentService.shared.torrents.values.first(where: { $0.snapshot.infoHashes.best.hex == hash })
+        else {
+            // The notification of an HTTP download carries the download's id instead of an info hash.
+            if let id = UUID(uuidString: hash), HttpDownloadService.shared.record(for: id) != nil {
+                Self.showHttpDownloadDetailScreen(id: id)
+            }
+            return
+        }
 
         Self.showTorrentDetailScreen(with: torrentHandle)
     }
