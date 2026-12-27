@@ -72,6 +72,7 @@ public actor HttpDownloadManager {
         }
         for l in live where records[l.key.id] != nil { tokens[l.key] = l.token }
         persistence.removeOrphanedParts(keeping: Set(order))
+        removeStaleAssemblyFiles()      // before an assembly below creates a new one
         for (id, action) in report.actions where action == .assemble { beginAssembly(id) }
         persistNow(); publish(force: true); schedule()
     }
@@ -464,6 +465,20 @@ public actor HttpDownloadManager {
 
     // MARK: assembly
 
+    /// Hidden folder where the parts of a download are joined.
+    private var incomingDirectory: URL { downloadsDirectory.appendingPathComponent(".incoming", isDirectory: true) }
+
+    /// A crash or kill while parts were being joined leaves a half-written copy behind. Nothing reuses it (recovery joins the
+    /// parts again from the start), so without this every such crash keeps gigabytes of storage.
+    private func removeStaleAssemblyFiles() {
+        guard assembling.isEmpty else { return }        // never touch a file that is being written now
+        let work = incomingDirectory
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: work.path)) ?? []
+        for name in names where (name as NSString).pathExtension == FileAssembler.temporaryExtension {
+            try? FileManager.default.removeItem(at: work.appendingPathComponent(name))
+        }
+    }
+
     private func beginAssembly(_ id: UUID) {
         guard var r = records[id], !assembling.contains(id) else { return }
         assembling.insert(id)
@@ -475,7 +490,7 @@ public actor HttpDownloadManager {
         let total = r.totalBytes
         let name = r.filename
         let finalDir = downloadsDirectory
-        let work = downloadsDirectory.appendingPathComponent(".incoming", isDirectory: true)
+        let work = incomingDirectory
         let needed = spaceGuard.requiredWithHeadroom(total ?? 0)
         let available = (try? spaceGuard.provider.availableBytes(at: downloadsDirectory)) ?? 0
         let policy: PartPolicy = available >= needed ? .keepUntilFinished : .consumeAsWritten
