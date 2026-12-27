@@ -193,7 +193,7 @@ private extension LiveActivityService {
                 _ = try Activity<ProgressWidgetAttributes>.request(attributes: attributes, contentState: snapshot.toLiveActivityState, pushType: .none)
                 throttleMap[attributes.hash] = .now
             } catch {
-                print(error.localizedDescription)
+                Log.torrent.warning("Live Activity could not be started: \(error.localizedDescription)")
             }
         }
     }

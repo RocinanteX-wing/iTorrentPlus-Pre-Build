@@ -77,6 +77,7 @@ final class HttpDownloadService: @unchecked Sendable {
             self.manager = nil
             self.downloadsDirectory = nil
             logger.error("HTTP downloads are unavailable: \(error.localizedDescription, privacy: .public)")
+            Log.http.error("HTTP downloads are unavailable: \(error.localizedDescription)")
         }
     }
 

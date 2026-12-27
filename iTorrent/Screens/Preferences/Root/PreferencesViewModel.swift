@@ -165,6 +165,12 @@ private extension PreferencesViewModel {
         let appBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown"
         let libtorrentVersion = TorrentService.version
         let version = "iTorrent+: v\(appVersion)-\(appBuild) | LibTorrent: v\(libtorrentVersion)\nBased on iTorrent by XITRIX"
+        sections.append(.init(id: "debugging", header: "Debugging") {
+            PRButtonViewModel(with: .init(title: "Logs", accessories: [.disclosureIndicator()]) { [unowned self] in
+                navigate(to: LogsViewModel.self, by: .show)
+            })
+        })
+
         sections.append(.init(id: "version", header: %"preferences.version", footer: version, style: .insetGrouped) {
             PRButtonViewModel(with: .init(title: %"preferences.version.github", value: Just(%"common.open").eraseToAnyPublisher(), selectAction: { [unowned self] in
                 UIApplication.shared.open(.init(string: "https://github.com/RocinanteX-wing/iTorrentPlus-Pre-Build")!)

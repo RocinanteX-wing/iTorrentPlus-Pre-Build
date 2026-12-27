@@ -86,6 +86,9 @@ enum TorrentMigration {
             return destinationURL
         } catch {
             print("Failed to migrate torrent configuration: \(error)")
+#if os(iOS)
+            Log.torrent.error("Migration of the torrent settings failed: \(error.localizedDescription)")
+#endif
             return legacyURL
         }
     }
@@ -115,6 +118,9 @@ enum TorrentMigration {
                 }
             } catch {
                 print("Failed to migrate torrent file \(legacyURL.lastPathComponent): \(error)")
+#if os(iOS)
+                Log.torrent.error("Migration of \(legacyURL.lastPathComponent) failed: \(error.localizedDescription)")
+#endif
             }
         }
     }

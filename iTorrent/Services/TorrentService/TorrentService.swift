@@ -127,6 +127,9 @@ extension TorrentService: SessionDelegate {
 
     func torrentManager(_ manager: Session, didErrorOccur error: Error) {
         print("LibTorrent error: \(error)")
+#if os(iOS)
+        Log.torrent.error("LibTorrent: \(error.localizedDescription)")
+#endif
     }
 }
 

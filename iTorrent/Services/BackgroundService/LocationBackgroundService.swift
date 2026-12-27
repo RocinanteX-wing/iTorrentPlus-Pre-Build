@@ -25,12 +25,14 @@ extension LocationBackgroundService: BackgroundServiceProtocol {
         guard !isRunning else { return true }
 
         isRunning = runLocationService()
+        AppDiagnostics.shared.keepAlive(isRunning)
         return isRunning
     }
     
     func stop() {
         locationManager.stopUpdatingLocation()
         isRunning = false
+        AppDiagnostics.shared.keepAlive(false)
     }
 
     func prepare() async -> Bool {

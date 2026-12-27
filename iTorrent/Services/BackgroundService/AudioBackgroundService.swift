@@ -24,6 +24,7 @@ extension AudioBackgroundService: BackgroundServiceProtocol {
     func start() -> Bool {
         guard !isRunning else { return true }
         isStarted = true
+        AppDiagnostics.shared.keepAlive(true)     // before the task below, which may stop us again at once
         NotificationCenter.default.addObserver(self, selector: #selector(interruptedAudio), name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance())
         startBackgroundTask()
         return isRunning
@@ -31,6 +32,7 @@ extension AudioBackgroundService: BackgroundServiceProtocol {
 
     func stop() {
         isStarted = false
+        AppDiagnostics.shared.keepAlive(false)
         NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
         replaceAsyncTask(with: nil)
         stopBackgroundTask()
@@ -68,7 +70,7 @@ private extension AudioBackgroundService {
             do {
                 try AVAudioSession.sharedInstance().setActive(true)
             } catch {
-                print("\(Date.now.timestamp) [BG] failed to reactivate audio session: \(error)")
+                Log.app.error("Keep-alive: could not reactivate the audio session: \(error.localizedDescription)")
             }
             startBackgroundTask()
         @unknown default:
@@ -106,7 +108,7 @@ private extension AudioBackgroundService {
             player.play()
             return true
         } catch {
-            print(error)
+            Log.app.error("Keep-alive: could not play audio: \(error.localizedDescription)")
             return false
         }
     }
@@ -141,7 +143,7 @@ private extension AudioBackgroundService {
 
             backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
                 guard let self else { return }
-                print("\(Date.now.timestamp) [BG] timeout!!!")
+                Log.app.debug("Keep-alive: background task expired, starting a new one")
                 startBackgroundTask()
             }
 

@@ -11,6 +11,7 @@ import UIKit
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        AppDiagnostics.shared.start(application)    // first: the log records how the previous run ended
         LiveActivityService.endPreviousLiveActivities()
         registerPushNotifications(application)
         registerBackgroundRefresh()

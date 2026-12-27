@@ -27,6 +27,7 @@ class SceneDelegate: MvvmSceneDelegate {
         container.registerSingleton(factory: TrackersListService.init)
         container.registerDaemon(factory: PatreonService.init)
         container.registerDaemon(factory: TorrentMonitoringService.init)
+        container.registerDaemon(factory: TorrentLogService.init)
         container.registerDaemon(factory: RssFeedProvider.init)
         container.registerDaemon(factory: WebServerService.init)
         container.registerDaemon(factory: LiveActivityService.init)
@@ -58,6 +59,7 @@ class SceneDelegate: MvvmSceneDelegate {
 
         // MARK: Controllers
         router.register(BaseHostingViewController<StoragePreferencesView>.self)
+        router.register(BaseHostingViewController<LogsView<LogsViewModel>>.self)
 
         router.register(TorrentListViewController<TorrentListViewModel>.self)
         router.register(TorrentDetailsViewController<TorrentDetailsViewModel>.self)

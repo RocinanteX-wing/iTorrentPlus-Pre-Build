@@ -28,7 +28,7 @@ private extension AppDelegate {
         do {
             try BGTaskScheduler.shared.submit(rssFetchTask)
         } catch {
-            print("Unable to submit task: \(error.localizedDescription)")
+            Log.app.warning("Background refresh could not be scheduled: \(error.localizedDescription)")
         }
     }
 

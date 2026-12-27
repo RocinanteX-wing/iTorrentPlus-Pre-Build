@@ -84,7 +84,7 @@ private extension HttpLiveActivityService {
             _ = try Activity<ProgressWidgetAttributes>.request(attributes: attributes, contentState: state, pushType: .none)
             throttleMap[attributes.hash] = .now
         } catch {
-            print(error.localizedDescription)
+            Log.http.warning("Live Activity could not be started: \(error.localizedDescription)")
         }
     }
 
