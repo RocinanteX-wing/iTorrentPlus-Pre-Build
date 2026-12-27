@@ -35,7 +35,8 @@ actor LiveActivityService {
         }
     }
 
-    private static let throttleDuration: Int = 5
+    /// At most one update per second for each activity, as for HTTP downloads (snapshots arrive more often than that).
+    private static let minimumUpdateInterval: TimeInterval = 1
     private var throttleMap: [String: Date] = [:]
     private let disposeBag = DisposeBag()
     @Injected private var torrentService: TorrentService
@@ -166,16 +167,16 @@ private extension LiveActivityService {
 //        }
 
         if let date = throttleMap[activity.attributes.hash],
-            Int(Date.now.timeIntervalSince(date)) <= Self.throttleDuration
+            Date.now.timeIntervalSince(date) < Self.minimumUpdateInterval
         { return }
+        // Noted before the await below: the actor takes the next snapshot while this update is still being delivered.
+        throttleMap[activity.attributes.hash] = .now
 
         if #available(iOS 16.2, *) {
             await activity.update(.init(state: state, staleDate: .now + 10, relevanceScore: state.state.relevanceScore))
         } else {
             await activity.update(using: state)
         }
-
-        throttleMap[activity.attributes.hash] = .now
     }
 
     @available(iOS 16.1, *)
