@@ -200,11 +200,35 @@ final class FileAssemblerTests: XCTestCase {
         // The "downloads" path is a regular file, so the final move cannot succeed after the parts were consumed.
         let blocker = root.appendingPathComponent("blocker")
         try Data("x".utf8).write(to: blocker)
-        let parts = try makeParts([bytes(10, seed: 1)])
-        XCTAssertThrowsError(try FileAssembler().assemble(parts: parts, expectedTotal: 10, finalDirectory: blocker, desiredFilename: "a", workDirectory: work, policy: .consumeAsWritten)) {
+        let parts = try makeParts([bytes(10, seed: 1), bytes(10, seed: 2)])
+        XCTAssertThrowsError(try FileAssembler().assemble(parts: parts, expectedTotal: 20, finalDirectory: blocker, desiredFilename: "a", workDirectory: work, policy: .consumeAsWritten)) {
             guard case AssemblyError.failedAfterConsuming = $0 else { return XCTFail("\($0)") }
         }
         XCTAssertEqual(filesIn(work), [])                       // temporary file cleaned up
+    }
+    private func fileNumber(_ url: URL) throws -> Int {
+        try XCTUnwrap((try fm.attributesOfItem(atPath: url.path)[.systemFileNumber] as? NSNumber)?.intValue)
+    }
+    func testSinglePartIsMovedNotCopied() throws {
+        let parts = try makeParts([bytes(4096, seed: 4)])
+        let before = try fileNumber(parts[0].url)
+        var reported: [Int64] = []
+        let out = try FileAssembler().assemble(parts: parts, expectedTotal: 4096, finalDirectory: final, desiredFilename: "one.bin",
+                                               workDirectory: work) { reported.append($0) }
+        XCTAssertEqual(try fileNumber(out), before, "the same file on disk: no second copy was written")
+        XCTAssertFalse(fm.fileExists(atPath: parts[0].url.path))
+        XCTAssertEqual(try Data(contentsOf: out), bytes(4096, seed: 4))
+        XCTAssertEqual(reported, [4096])
+    }
+    func testSinglePartSurvivesAFailedMoveEvenWhenSpaceIsShort() throws {
+        let blocker = root.appendingPathComponent("blocker3")
+        try Data("x".utf8).write(to: blocker)
+        let parts = try makeParts([bytes(10, seed: 1)])
+        XCTAssertThrowsError(try FileAssembler().assemble(parts: parts, expectedTotal: 10, finalDirectory: blocker, desiredFilename: "a",
+                                                          workDirectory: work, policy: .consumeAsWritten)) {
+            guard case AssemblyError.io = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertTrue(fm.fileExists(atPath: parts[0].url.path), "nothing was consumed, so nothing has to be downloaded again")
     }
     func testKeepPolicyFailureKeepsParts() throws {
         let blocker = root.appendingPathComponent("blocker2")
