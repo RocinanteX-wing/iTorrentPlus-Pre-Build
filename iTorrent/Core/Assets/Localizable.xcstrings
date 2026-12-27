@@ -5654,7 +5654,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um neue Torrents hinzuzufügen, drücke das ‚+‘-Icon in der unteren rechten Ecke, oder indem Du eine Torrent-Datei direkt aus der Dateien-App oder dem Browser öffnest."
+            "value" : "Tippe unten links auf „+“, um eine Torrent-Datei, einen Magnet-Link oder einen Web-Link zum direkten Herunterladen einer Datei hinzuzufügen. Du kannst eine Torrent-Datei auch direkt aus der Dateien-App oder dem Webbrowser öffnen."
           }
         },
         "en" : {
@@ -5666,31 +5666,31 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para añadir nuevos torrents puedes pulsar '+' en la esquina inferior izquierda o abriendo el archivo torrent directamente desde la aplicación Archivos o el navegador web."
+            "value" : "Toca '+' en la esquina inferior izquierda para añadir un archivo torrent, un enlace magnet o un enlace web para descargar un archivo directamente. También puedes abrir un archivo torrent desde la app Archivos o desde el navegador web."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per aggiungere un nuovi torrent, puoi premere l’cona ‘+’ nell’angolo in basso a sinistra oppure aprendo  il file torrent direttamente dall’app File o dal Browser web"
+            "value" : "Tocca ‘+’ nell’angolo in basso a sinistra per aggiungere un file torrent, un link magnet o un link web da cui scaricare direttamente un file. Puoi anche aprire un file torrent direttamente dall’app File o dal browser web."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aby dodać nowy torrent, naciśnij przycisk ‘+’ w dolnym lewym rogu lub otwierając plik torrentu bezpośrednio z aplikacji Pliki czy Przeglądarki"
+            "value" : "Stuknij ‘+’ w lewym dolnym rogu, aby dodać plik torrent, odnośnik magnet lub odnośnik internetowy do bezpośredniego pobrania pliku. Plik torrent możesz też otworzyć bezpośrednio z aplikacji Pliki lub z przeglądarki internetowej."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Для добавления загрузки нажмите '+' в углу экрана или откройте torrent файл из приложения Файлы или Веб Браузера"
+            "value" : "Нажмите «+» в левом нижнем углу, чтобы добавить торрент-файл, magnet-ссылку или веб-ссылку для прямой загрузки файла. Торрент-файл также можно открыть прямо из приложения «Файлы» или из веб-браузера."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要添加新的Torrent，您可以点击左下角的“+”图标，也可以直接从“文件”APP或浏览器打开Torrent文件"
+            "value" : "点击左下角的“+”，即可添加种子文件、磁力链接，或用于直接下载文件的网页链接。您也可以直接从“文件”App 或网页浏览器中打开种子文件。"
           }
         }
       }
