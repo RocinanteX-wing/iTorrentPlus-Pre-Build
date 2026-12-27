@@ -105,9 +105,6 @@ class HttpDownloadDetailsViewModel: BaseCollectionViewModelWith<UUID>, @unchecke
     private lazy var showInFilesModel = DetailCellViewModel(title: "Show in Files") { [unowned self] in
         showInFiles()
     }
-    private lazy var copyLinkModel = DetailCellViewModel(title: "Copy link") { [unowned self] in
-        copyLink()
-    }
 }
 
 // MARK: - Actions
@@ -129,12 +126,6 @@ extension HttpDownloadDetailsViewModel {
         confirmHttpRemoval(of: record, style: .actionSheet, source: source) { [weak self] deleteFile in
             self?.run { try await HttpDownloadService.shared.remove($0, deleteFiles: deleteFile) }
         }
-    }
-
-    func copyLink() {
-        guard let record else { return }
-        UIPasteboard.general.string = record.originalURL.absoluteString
-        alertWithTimer(message: "Link copied")
     }
 
     /// The finished file, once there is one.
@@ -294,7 +285,6 @@ private extension HttpDownloadDetailsViewModel {
 
         sections.append(.init(id: "actions", header: %"details.actions") {
             showInFilesModel
-            copyLinkModel
         })
     }
 
