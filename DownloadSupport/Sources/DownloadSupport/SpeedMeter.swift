@@ -15,8 +15,12 @@ public struct SpeedMeter: Sendable, Equatable {
     private var paused = false
     private var started = false
 
-    public init(windowSeconds: TimeInterval = 5) {
+    /// Active time of earlier runs: counted in `activeTime`, but not in the average speed, which only knows this run's bytes.
+    private var earlierSeconds: TimeInterval = 0
+
+    public init(windowSeconds: TimeInterval = 5, earlierSeconds: TimeInterval = 0) {
         self.windowSeconds = max(0.1, windowSeconds)
+        self.earlierSeconds = max(0, earlierSeconds)
     }
 
     /// Record the cumulative number of bytes received at `time` (seconds, any monotonic origin).
@@ -74,7 +78,7 @@ public struct SpeedMeter: Sendable, Equatable {
         return Double(max(0, lastBytes - startBytes)) / activeSeconds
     }
 
-    public var activeTime: TimeInterval { activeSeconds }
+    public var activeTime: TimeInterval { earlierSeconds + activeSeconds }
 
     /// Estimated seconds remaining, using the current speed and falling back to the average.
     public func eta(remainingBytes: Int64, at now: TimeInterval) -> TimeInterval? {

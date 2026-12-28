@@ -25,6 +25,8 @@ public struct DownloadStatistics: Sendable, Equatable {
 public struct StatisticsTracker: Sendable, Equatable {
     private var meter = SpeedMeter()
     public init() {}
+    public init(earlierSeconds: TimeInterval) { meter = SpeedMeter(earlierSeconds: earlierSeconds) }
+    public var activeTime: TimeInterval { meter.activeTime }
 
     public mutating func update(downloadedBytes: Int64, at time: TimeInterval) { meter.record(totalBytes: downloadedBytes, at: time) }
     public mutating func pause() { meter.pause() }
@@ -72,6 +74,17 @@ public final class DownloadStatisticsManager: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return (trackers[record.id] ?? StatisticsTracker()).snapshot(for: record, activeConnections: activeConnections, now: now)
     }
+    /// Continues the active time of a download saved by an earlier run.
+    public func restore(id: UUID, activeSeconds: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        trackers[id] = StatisticsTracker(earlierSeconds: activeSeconds)
+    }
+
+    public func activeTime(id: UUID) -> TimeInterval? {
+        lock.lock(); defer { lock.unlock() }
+        return trackers[id]?.activeTime
+    }
+
     public func remove(id: UUID) {
         lock.lock(); defer { lock.unlock() }
         trackers[id] = nil

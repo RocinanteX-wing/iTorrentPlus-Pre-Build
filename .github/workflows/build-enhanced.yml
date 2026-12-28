@@ -181,7 +181,7 @@ jobs:
           [ "$(pb UIFileSharingEnabled)" = "true" ] || fail "file sharing disabled"
           # Search the binary itself: with pipefail, "strings | grep -q" reports failure when grep finds the text and exits early.
           # The marker is a message of the engine that is long enough to be stored as plain text (15 bytes or fewer may not be).
-          grep -a -q -F 'cannot create temporary file' "$APP/$EXE" || echo "::warning::HTTP download engine marker not found in the binary"
+          grep -a -q -F 'cannot open the download file' "$APP/$EXE" || echo "::warning::HTTP download engine marker not found in the binary"
 
           echo "--- PlugIns:"
           ls -1 "$APP/PlugIns"

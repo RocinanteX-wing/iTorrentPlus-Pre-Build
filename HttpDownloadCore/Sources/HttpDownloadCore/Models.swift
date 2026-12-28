@@ -35,6 +35,10 @@ public struct HttpDownloadRecord: Codable, Identifiable, Sendable, Equatable {
     public var completedAt: Date?
     /// Path of the finished file relative to the downloads directory.
     public var finalFilename: String?
+    /// The file in the downloads folder that is being written. Nil until the first byte is requested.
+    public var targetFilename: String?
+    /// Time spent transferring, over all runs of the app.
+    public var activeSeconds: TimeInterval?
 
     public init(id: UUID = UUID(), originalURL: URL, filename: String, connectionCount: Int,
                 requestHeaders: [String: String] = [:], createdAt: Date = Date()) {
@@ -59,6 +63,8 @@ public struct HttpDownloadRecord: Codable, Identifiable, Sendable, Equatable {
         self.startedAt = nil
         self.completedAt = nil
         self.finalFilename = nil
+        self.targetFilename = nil
+        self.activeSeconds = nil
     }
 
     public var urlKey: String { URLKey.key(for: originalURL) ?? originalURL.absoluteString }

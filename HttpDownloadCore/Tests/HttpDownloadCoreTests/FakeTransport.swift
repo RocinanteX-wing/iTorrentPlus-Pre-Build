@@ -100,7 +100,6 @@ final class FakeTransport: HttpTransport, @unchecked Sendable {
     private(set) var maxConcurrent = 0
     private(set) var started: [ChunkRequestSpec] = []
     private(set) var cancelled: [UUID] = []
-    var liveOnRelaunch: Set<LiveChunk> = []
     private var _probeOverride: ProbeResponses?
     private var _probeFailures = 0
     private var _probesServed = 0
@@ -149,9 +148,6 @@ final class FakeTransport: HttpTransport, @unchecked Sendable {
         for k in pending.keys where k.id == downloadID && (chunk == nil || chunk == k.chunk) { pending[k] = nil }
     }
 
-    func liveChunks() async -> Set<LiveChunk> { liveOnRelaunch }
-    var events_: AsyncStream<TransportEvent> { events }
-
     func pendingCount() -> Int { lock.lock(); defer { lock.unlock() }; return pending.count }
     func pendingKeys() -> [Key] { lock.lock(); defer { lock.unlock() }; return Array(pending.keys) }
     func startedCount() -> Int { lock.lock(); defer { lock.unlock() }; return started.count }
@@ -166,10 +162,12 @@ final class FakeTransport: HttpTransport, @unchecked Sendable {
         case .connectionError:
             cont.yield(.failed(id: id, chunk: chunk, token: spec.token, failure: TransportFailure(kind: .connectivity, message: "The network connection was lost.")))
         case .response(let resp, let body):
+            // Like the real transport: only an answer that passes the gate is written, into an existing file, at the offset.
             var size: Int64 = 0
-            if (200..<300).contains(resp.statusCode) {
-                try? FileManager.default.createDirectory(at: spec.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? body.write(to: spec.destination)
+            if ResponseGate.accepts(resp, range: spec.range), let handle = try? FileHandle(forWritingTo: spec.destination) {
+                try? handle.seek(toOffset: UInt64(spec.offset))
+                try? handle.write(contentsOf: body)
+                try? handle.close()
                 size = Int64(body.count)
             }
             cont.yield(.progress(id: id, chunk: chunk, token: spec.token, bytesReceived: size))

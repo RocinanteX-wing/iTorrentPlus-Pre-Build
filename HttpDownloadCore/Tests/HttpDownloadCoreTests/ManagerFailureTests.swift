@@ -33,7 +33,7 @@ final class ManagerFailureTests: ManagerTestCase {
         await expectTrue(await waitStatus(m, id, .failed))
         let failed = await m.record(id)!
         XCTAssertTrue(failed.lastError?.contains("Giving up") == true)
-        XCTAssertFalse(fm.fileExists(atPath: data().path))                      // an incomplete file is never presented as finished
+        XCTAssertNil(failed.finalFilename)                                      // an incomplete file is never presented as finished
         server.mutate { $0.connectionFailures = 0 }
         try await m.retry(id)
         await expectTrue(await waitStatus(m, id, .completed))
@@ -47,7 +47,8 @@ final class ManagerFailureTests: ManagerTestCase {
         await expectTrue(await waitStatus(m, id, .needsAttention))
         let r = await m.record(id)!
         XCTAssertEqual(r.attention, .rangeUnreliable)
-        XCTAssertFalse(fm.fileExists(atPath: data().path))
+        XCTAssertNil(r.finalFilename)
+        XCTAssertEqual(try Data(contentsOf: data()), Data(count: server.data.count))   // nothing of a refused answer was written
         XCTAssertTrue(r.chunks.allSatisfy { $0.phase != .done })               // no mismatching chunk was accepted
     }
 
@@ -87,7 +88,10 @@ final class ManagerFailureTests: ManagerTestCase {
         t.release(id, 1)                                                       // If-Range "v1" no longer matches -> 200 + new body
         await expectTrue(await waitStatus(m, id, .needsAttention))
         await expectEqual(await m.record(id)?.attention, .fileChanged)
-        XCTAssertFalse(fm.fileExists(atPath: data().path))                     // old + new bytes were never stitched together
+        let stopped = await m.record(id)!
+        XCTAssertNil(stopped.finalFilename)
+        let refused = Int(stopped.chunks[1].start)..<Int(stopped.chunks[1].end + 1)
+        XCTAssertEqual(try Data(contentsOf: data()).subdata(in: refused), Data(count: refused.count))   // old + new bytes were never stitched together
         t.autoComplete = true
         try await m.retry(id)
         await expectTrue(await waitStatus(m, id, .completed))
@@ -197,36 +201,8 @@ final class ManagerRecoveryTests: ManagerTestCase {
         XCTAssertEqual(try Data(contentsOf: downloads.appendingPathComponent("data.bin")), server.data)
     }
 
-    func testRelaunchReattachesToBackgroundRequestsStillRunning() async throws {
-        let server = FakeServer(size: 32 * MiB)
-        let t1 = FakeTransport(server: server); t1.autoComplete = false
-        let m1 = makeManager(t1, settings: settings(connections: 2)); await m1.start()
-        let id = try await m1.add(url: url)
-        await expectTrue(await eventually { t1.pendingCount() == 2 })
-        let live = t1.startedSpecs()
-        await m1.flush()
-
-        let t2 = FakeTransport(server: server)
-        t2.liveOnRelaunch = Set(live.map { LiveChunk(key: LiveChunkKey(id: $0.downloadID, index: $0.chunkIndex), token: $0.token) })
-        let m2 = makeManager(t2, settings: settings(connections: 2)); await m2.start()
-        let afterStart = await m2.record(id)!
-        XCTAssertEqual(afterStart.status, .downloading)
-        XCTAssertEqual(afterStart.chunks.filter { $0.phase == .inFlight }.count, 2)  // adopted, not restarted
-        XCTAssertFalse(t2.startedSpecs().contains { live.map(\.chunkIndex).contains($0.chunkIndex) })
-        // the OS finishes the two background transfers while the app is relaunching
-        for spec in live {
-            if case .response(let resp, let body) = server.outcome(for: spec) {
-                try FileManager.default.createDirectory(at: spec.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try body.write(to: spec.destination)
-                t2.emit(.finished(id: id, chunk: spec.chunkIndex, token: spec.token, response: resp, fileSize: Int64(body.count)))
-            }
-        }
-        await expectTrue(await waitStatus(m2, id, .completed))
-        XCTAssertEqual(try Data(contentsOf: downloads.appendingPathComponent("data.bin")), server.data)
-    }
-
-    func testRelaunchWithAllChunksOnDiskJustAssembles() async throws {
-        // The persisted state of an app that was killed while assembling: every chunk finished, every part on disk.
+    func testPartsOfAnEarlierVersionAreMovedIntoTheFile() async throws {
+        // Saved by a version that joined parts at the end: every chunk finished, every part on disk.
         let server = FakeServer(size: 24 * MiB)
         let pm = DownloadPersistenceManager(rootDirectory: store)
         var rec = HttpDownloadRecord(originalURL: url, filename: "data.bin", connectionCount: 4)

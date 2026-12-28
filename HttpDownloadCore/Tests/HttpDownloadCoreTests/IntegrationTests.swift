@@ -43,8 +43,7 @@ final class IntegrationTests: ManagerTestCase {
 
     func makeReal(_ s: HttpDownloadSettings? = nil) -> HttpDownloadManager {
         let pm = DownloadPersistenceManager(rootDirectory: store)
-        let t = BackgroundURLSessionTransport(sessionIdentifier: "it.\(UUID().uuidString)", useBackgroundSession: false,
-                                              partURL: { pm.partURL(for: $0, chunk: $1) })
+        let t = InAppTransport()
         return HttpDownloadManager(persistence: pm, transport: t, downloadsDirectory: downloads, settings: s ?? settings(),
                                    spaceGuard: DiskSpaceGuard(provider: FixedSpace(bytes: 1 << 40), minimumHeadroom: 0, headroomFraction: 0),
                                    persistInterval: 0, sleeper: { _ in await Task.yield() })
@@ -90,7 +89,9 @@ final class IntegrationTests: ManagerTestCase {
         let id = try await m.add(url: file(12 * MiB, "bad_range=1"))
         await expectTrue(await waitStatus(m, id, .needsAttention, 60))
         await expectEqual(await m.record(id)?.attention, .rangeUnreliable)
-        XCTAssertFalse(fm.fileExists(atPath: downloads.appendingPathComponent("\(12 * MiB)").path))
+        let refused = await m.record(id)!
+        XCTAssertNil(refused.finalFilename)
+        XCTAssertEqual(try downloaded("\(12 * MiB)"), Data(count: 12 * MiB))     // nothing of a refused answer was written
     }
 
     func testBusyServerIsRetried() async throws {

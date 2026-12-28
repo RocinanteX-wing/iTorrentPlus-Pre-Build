@@ -20,7 +20,8 @@ extension DownloadStatistics {
 
     var averageSpeedText: String { "\(Self.whole(averageSpeed).bitrateToHumanReadable)/s" }
 
-    var activeTimeText: String { Self.whole(activeSeconds).timeString }
+    /// A dash when nothing was measured (a download finished by an earlier version has no record of it).
+    var activeTimeText: String { activeSeconds >= 1 ? Self.whole(activeSeconds).timeString : "—" }
 }
 
 extension HttpDownloadRecord {

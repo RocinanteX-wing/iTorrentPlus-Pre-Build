@@ -108,139 +108,6 @@ final class ModelTests: XCTestCase {
     }
 }
 
-final class FileAssemblerTests: XCTestCase {
-    var root: URL!
-    let fm = FileManager.default
-    override func setUpWithError() throws {
-        root = fm.temporaryDirectory.appendingPathComponent("asm-\(UUID().uuidString)")
-        try fm.createDirectory(at: root, withIntermediateDirectories: true)
-    }
-    override func tearDownWithError() throws { try? fm.removeItem(at: root) }
-
-    var final: URL { root.appendingPathComponent("Downloads") }
-    var work: URL { root.appendingPathComponent("Downloads/.incoming") }
-
-    func makeParts(_ blobs: [Data]) throws -> [AssemblyPart] {
-        try blobs.enumerated().map { i, d in
-            let u = root.appendingPathComponent("part-\(i)")
-            try d.write(to: u)
-            return AssemblyPart(url: u, expectedLength: Int64(d.count))
-        }
-    }
-    func filesIn(_ dir: URL) -> [String] { ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).sorted() }
-    func bytes(_ n: Int, seed: UInt8) -> Data { FakeServer.makeData(n, seed: Int(seed)) }
-
-    func testJoinsPartsInOrderAndByteExact() throws {
-        let blobs = [bytes(300_000, seed: 1), bytes(1, seed: 2), bytes(250_001, seed: 3)]
-        var reported: [Int64] = []
-        let out = try FileAssembler(bufferSize: 64 * 1024).assemble(parts: try makeParts(blobs), expectedTotal: blobs.reduce(0) { $0 + Int64($1.count) },
-                                                                   finalDirectory: final, desiredFilename: "movie.mkv", workDirectory: work) { reported.append($0) }
-        XCTAssertEqual(out.lastPathComponent, "movie.mkv")
-        XCTAssertEqual(try Data(contentsOf: out), blobs.reduce(Data(), +))
-        XCTAssertEqual(reported.last, 550_002)
-        XCTAssertEqual(reported, reported.sorted())
-    }
-    func testNothingElseLeftInDownloadsFolder() throws {
-        _ = try FileAssembler().assemble(parts: try makeParts([bytes(10, seed: 1)]), expectedTotal: 10, finalDirectory: final, desiredFilename: "a.bin", workDirectory: work)
-        XCTAssertEqual(filesIn(final).filter { $0 != ".incoming" }, ["a.bin"])
-        XCTAssertEqual(filesIn(work), [])                       // temp file was moved, not left behind
-        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("part-0").path))   // parts removed after success
-    }
-    func testExistingNameGetsSuffixInsteadOfOverwriting() throws {
-        try fm.createDirectory(at: final, withIntermediateDirectories: true)
-        try Data("old".utf8).write(to: final.appendingPathComponent("a.bin"))
-        let out = try FileAssembler().assemble(parts: try makeParts([bytes(4, seed: 9)]), expectedTotal: 4, finalDirectory: final, desiredFilename: "a.bin", workDirectory: work)
-        XCTAssertEqual(out.lastPathComponent, "a (1).bin")
-        XCTAssertEqual(try Data(contentsOf: final.appendingPathComponent("a.bin")), Data("old".utf8))
-    }
-    func testMaliciousNameCannotEscapeFolder() throws {
-        let out = try FileAssembler().assemble(parts: try makeParts([bytes(2, seed: 1)]), expectedTotal: 2, finalDirectory: final, desiredFilename: "../../evil.sh", workDirectory: work)
-        XCTAssertEqual(out.deletingLastPathComponent().standardizedFileURL.path, final.standardizedFileURL.path)
-        XCTAssertEqual(out.lastPathComponent, "evil.sh")
-    }
-    func testMissingPartWritesNothing() throws {
-        var parts = try makeParts([bytes(5, seed: 1), bytes(5, seed: 2)])
-        try fm.removeItem(at: parts[1].url)
-        XCTAssertThrowsError(try FileAssembler().assemble(parts: parts, expectedTotal: 10, finalDirectory: final, desiredFilename: "a", workDirectory: work)) {
-            XCTAssertEqual($0 as? AssemblyError, .partMissing(index: 1))
-        }
-        XCTAssertFalse(fm.fileExists(atPath: final.path))
-        parts = []
-    }
-    func testWrongSizedPartIsRejected() throws {
-        var parts = try makeParts([bytes(5, seed: 1), bytes(5, seed: 2)])
-        parts[0].expectedLength = 6
-        XCTAssertThrowsError(try FileAssembler().assemble(parts: parts, expectedTotal: nil, finalDirectory: final, desiredFilename: "a", workDirectory: work)) {
-            XCTAssertEqual($0 as? AssemblyError, .partSizeMismatch(index: 0, expected: 6, actual: 5))
-        }
-        XCTAssertFalse(fm.fileExists(atPath: final.path))
-        XCTAssertTrue(fm.fileExists(atPath: parts[0].url.path))   // parts untouched, download can be repaired
-    }
-    func testTotalMismatchIsRejected() throws {
-        XCTAssertThrowsError(try FileAssembler().assemble(parts: try makeParts([bytes(5, seed: 1)]), expectedTotal: 6, finalDirectory: final, desiredFilename: "a", workDirectory: work)) {
-            XCTAssertEqual($0 as? AssemblyError, .totalMismatch(expected: 6, actual: 5))
-        }
-        XCTAssertFalse(fm.fileExists(atPath: final.path))
-    }
-    func testUnknownTotalAllowsAnyConsistentParts() throws {
-        let out = try FileAssembler().assemble(parts: [AssemblyPart(url: try makeParts([bytes(7, seed: 1)])[0].url, expectedLength: nil)], expectedTotal: nil,
-                                               finalDirectory: final, desiredFilename: "s.bin", workDirectory: work)
-        XCTAssertEqual(try Data(contentsOf: out).count, 7)
-    }
-    func testZeroByteFile() throws {
-        let out = try FileAssembler().assemble(parts: [], expectedTotal: 0, finalDirectory: final, desiredFilename: "empty", workDirectory: work)
-        XCTAssertEqual(try Data(contentsOf: out).count, 0)
-    }
-    func testConsumePolicyDeletesPartsAsItGoes() throws {
-        let parts = try makeParts([bytes(100, seed: 1), bytes(100, seed: 2)])
-        _ = try FileAssembler().assemble(parts: parts, expectedTotal: 200, finalDirectory: final, desiredFilename: "c.bin", workDirectory: work, policy: .consumeAsWritten)
-        XCTAssertTrue(parts.allSatisfy { !fm.fileExists(atPath: $0.url.path) })
-    }
-    func testFailureAfterConsumingIsReportedAndLeavesNoPartialFile() throws {
-        // The "downloads" path is a regular file, so the final move cannot succeed after the parts were consumed.
-        let blocker = root.appendingPathComponent("blocker")
-        try Data("x".utf8).write(to: blocker)
-        let parts = try makeParts([bytes(10, seed: 1), bytes(10, seed: 2)])
-        XCTAssertThrowsError(try FileAssembler().assemble(parts: parts, expectedTotal: 20, finalDirectory: blocker, desiredFilename: "a", workDirectory: work, policy: .consumeAsWritten)) {
-            guard case AssemblyError.failedAfterConsuming = $0 else { return XCTFail("\($0)") }
-        }
-        XCTAssertEqual(filesIn(work), [])                       // temporary file cleaned up
-    }
-    private func fileNumber(_ url: URL) throws -> Int {
-        try XCTUnwrap((try fm.attributesOfItem(atPath: url.path)[.systemFileNumber] as? NSNumber)?.intValue)
-    }
-    func testSinglePartIsMovedNotCopied() throws {
-        let parts = try makeParts([bytes(4096, seed: 4)])
-        let before = try fileNumber(parts[0].url)
-        var reported: [Int64] = []
-        let out = try FileAssembler().assemble(parts: parts, expectedTotal: 4096, finalDirectory: final, desiredFilename: "one.bin",
-                                               workDirectory: work) { reported.append($0) }
-        XCTAssertEqual(try fileNumber(out), before, "the same file on disk: no second copy was written")
-        XCTAssertFalse(fm.fileExists(atPath: parts[0].url.path))
-        XCTAssertEqual(try Data(contentsOf: out), bytes(4096, seed: 4))
-        XCTAssertEqual(reported, [4096])
-    }
-    func testSinglePartSurvivesAFailedMoveEvenWhenSpaceIsShort() throws {
-        let blocker = root.appendingPathComponent("blocker3")
-        try Data("x".utf8).write(to: blocker)
-        let parts = try makeParts([bytes(10, seed: 1)])
-        XCTAssertThrowsError(try FileAssembler().assemble(parts: parts, expectedTotal: 10, finalDirectory: blocker, desiredFilename: "a",
-                                                          workDirectory: work, policy: .consumeAsWritten)) {
-            guard case AssemblyError.io = $0 else { return XCTFail("\($0)") }
-        }
-        XCTAssertTrue(fm.fileExists(atPath: parts[0].url.path), "nothing was consumed, so nothing has to be downloaded again")
-    }
-    func testKeepPolicyFailureKeepsParts() throws {
-        let blocker = root.appendingPathComponent("blocker2")
-        try Data("x".utf8).write(to: blocker)
-        let parts = try makeParts([bytes(10, seed: 1)])
-        XCTAssertThrowsError(try FileAssembler().assemble(parts: parts, expectedTotal: 10, finalDirectory: blocker, desiredFilename: "a", workDirectory: work)) {
-            guard case AssemblyError.io = $0 else { return XCTFail("\($0)") }
-        }
-        XCTAssertTrue(fm.fileExists(atPath: parts[0].url.path))
-    }
-}
-
 final class StatisticsTests: XCTestCase {
     func testSnapshotNumbers() {
         var r = HttpDownloadRecord(originalURL: URL(string: "https://e.com/f")!, filename: "f", connectionCount: 8)
@@ -319,9 +186,8 @@ final class RecoveryTests: XCTestCase {
     func four(_ phases: [ChunkPhase], received: [Int64] = [0, 0, 0, 0]) -> [ChunkState] {
         (0..<4).map { ChunkState(index: $0, start: Int64($0) * 100, end: Int64($0) * 100 + 99, phase: phases[$0], bytesReceived: received[$0]) }
     }
-    func run(_ r: HttpDownloadRecord, live: Set<Int> = [], files: [Int: Int64] = [:], auto: Bool = true) -> (HttpDownloadRecord, RecoveryAction) {
-        let rep = RecoveryPlanner.reconcile(records: [r], liveChunks: Set(live.map { LiveChunkKey(id: r.id, index: $0) }),
-                                            partLength: { _, i in files[i] }, autoResume: auto)
+    func run(_ r: HttpDownloadRecord, files: [Int: Int64] = [:], hasFile: Bool = false, auto: Bool = true) -> (HttpDownloadRecord, RecoveryAction) {
+        let rep = RecoveryPlanner.reconcile(records: [r], partLength: { _, i in files[i] }, hasFile: { _ in hasFile }, autoResume: auto)
         return (rep.records[0], rep.actions[r.id]!)
     }
 
@@ -330,10 +196,28 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(r.chunks.map(\.phase), [.done, .pending, .pending, .pending])
         XCTAssertEqual(a, .resume); XCTAssertEqual(r.status, .queued)
     }
-    func testInFlightWithLiveTaskStaysInFlight() {
-        let (r, a) = run(record(.downloading, chunks: four([.done, .inFlight, .pending, .pending], received: [0, 40, 0, 0])), live: [1], files: [0: 100])
-        XCTAssertEqual(r.chunks[1].phase, .inFlight); XCTAssertEqual(r.chunks[1].bytesReceived, 40)
-        XCTAssertEqual(r.status, .downloading); XCTAssertEqual(a, .resume)
+    func testChunksWrittenIntoTheFileAreTrustedAndUnfinishedOnesAskedForAgain() {
+        var item = record(.downloading, chunks: four([.done, .inFlight, .done, .pending], received: [0, 40, 0, 0]))
+        item.targetFilename = "f"
+        let (r, a) = run(item, hasFile: true)
+        XCTAssertEqual(r.chunks.map(\.phase), [.done, .pending, .done, .pending])
+        XCTAssertEqual(r.chunks[1].bytesReceived, 0)
+        XCTAssertEqual(r.targetFilename, "f")
+        XCTAssertEqual(r.status, .queued); XCTAssertEqual(a, .resume)
+    }
+    func testIfTheFileIsGoneEverythingIsAskedForAgain() {
+        for status in [UnifiedStatus.downloading, .paused] {
+            var item = record(status, chunks: four([.done, .done, .done, .done]))
+            item.targetFilename = "f"
+            let (r, _) = run(item, hasFile: false)
+            XCTAssertEqual(r.chunks.map(\.phase), [.pending, .pending, .pending, .pending])
+            XCTAssertNil(r.targetFilename)
+        }
+    }
+    func testAllChunksInTheFileOnlyNeedsFinishing() {
+        var item = record(.downloading, chunks: four([.done, .done, .done, .done]))
+        item.targetFilename = "f"
+        XCTAssertEqual(run(item, hasFile: true).1, .assemble)
     }
     func testInFlightFinishedWhileAppWasAwayBecomesDone() {
         let (r, _) = run(record(.downloading, chunks: four([.done, .done, .done, .inFlight])), files: [0: 100, 1: 100, 2: 100, 3: 100])
@@ -375,13 +259,5 @@ final class RecoveryTests: XCTestCase {
     func testQueuedItemWithChunksIsResumed() {
         XCTAssertEqual(run(record(.queued, chunks: four([.pending, .pending, .pending, .pending]))).1, .resume)
         XCTAssertEqual(run(record(.queued, chunks: [])).1, RecoveryAction.none)
-    }
-    func testOtherItemsAreNotAffectedByLiveChunksOfADifferentDownload() {
-        let a = record(.downloading, chunks: four([.inFlight, .pending, .pending, .pending]))
-        let b = record(.downloading, chunks: four([.inFlight, .pending, .pending, .pending]))
-        let rep = RecoveryPlanner.reconcile(records: [a, b], liveChunks: [LiveChunkKey(id: a.id, index: 0)], partLength: { _, _ in nil }, autoResume: false)
-        XCTAssertEqual(rep.records[0].chunks[0].phase, .inFlight)
-        XCTAssertEqual(rep.records[1].chunks[0].phase, .pending)
-        XCTAssertEqual(rep.records[1].status, .paused)
     }
 }

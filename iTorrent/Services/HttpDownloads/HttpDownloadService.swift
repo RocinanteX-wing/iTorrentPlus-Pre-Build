@@ -12,8 +12,8 @@ import OSLog
 
 /// App-level owner of the HTTP download engine.
 ///
-/// Step 1 of Phase 4: the engine is created and started at launch, attached to a background `URLSession`,
-/// and follows iTorrent's own settings (cellular access). Step 2 adds what the list rows and the add-links
+/// The engine is created and started at launch and follows iTorrent's own settings (cellular access). Transfers run
+/// inside the app, so they continue exactly while the app runs, like torrents. Step 2 added what the list rows and the add-links
 /// flow need (commands, link check, list entries). Nothing here touches the torrent engine. If the engine
 /// cannot be set up, `isAvailable` is false and the rest of the app behaves exactly as before.
 ///
@@ -21,9 +21,6 @@ import OSLog
 /// one piece of mutable state (`cancellables`) is only touched by the first `start()` call.
 final class HttpDownloadService: @unchecked Sendable {
     static let shared = HttpDownloadService()
-
-    /// Stable for the lifetime of an installation: iOS uses it to hand finished transfers back after a relaunch.
-    static var sessionIdentifier: String { "\(Bundle.main.bundleIdentifier ?? "iTorrentPlus").http-downloads" }
 
     /// Snapshots of the HTTP queue, delivered on the main thread. A new subscriber gets the current value at once.
     var records: AnyPublisher<[HttpDownloadRecord], Never> { recordsSubject.eraseToAnyPublisher() }
@@ -50,7 +47,6 @@ final class HttpDownloadService: @unchecked Sendable {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "iTorrent+", category: "HttpDownloads")
     private let recordsSubject = CurrentValueSubject<[HttpDownloadRecord], Never>([])
     private let manager: HttpDownloadManager?
-    private let transport: BackgroundURLSessionTransport?
     private var cancellables = Set<AnyCancellable>()
     private let lock = NSLock()
     private var started = false
@@ -60,20 +56,14 @@ final class HttpDownloadService: @unchecked Sendable {
         do {
             let environment = try HttpDownloadEnvironment.standard()
             let persistence = environment.makePersistence()
-            let transport = BackgroundURLSessionTransport(
-                sessionIdentifier: Self.sessionIdentifier,
-                partURL: { persistence.partURL(for: $0, chunk: $1) }
-            )
-            self.transport = transport
             self.manager = HttpDownloadManager(
                 persistence: persistence,
-                transport: transport,
+                transport: InAppTransport(),     // transfers run inside the app, like torrents
                 downloadsDirectory: environment.downloadsDirectory,
                 settings: Self.settings(from: PreferencesStorage.shared)
             )
             self.downloadsDirectory = environment.downloadsDirectory
         } catch {
-            self.transport = nil
             self.manager = nil
             self.downloadsDirectory = nil
             logger.error("HTTP downloads are unavailable: \(error.localizedDescription, privacy: .public)")
@@ -81,15 +71,15 @@ final class HttpDownloadService: @unchecked Sendable {
         }
     }
 
-    /// Idempotent. Call as early as possible at launch so iOS can deliver transfers that finished while the app was not running.
+    /// Idempotent. Call early at launch: it loads the queue and continues what was being downloaded.
     func start() {
         lock.lock()
         let alreadyStarted = started
         started = true
         lock.unlock()
-        guard !alreadyStarted, let manager, let transport else { return }
+        guard !alreadyStarted, let manager else { return }
 
-        transport.activate()
+        Self.discardOldBackgroundSession()
         observeSettings(manager)
 
         // `self` is Sendable (see the class comment), which also avoids capturing the non-Sendable subject.
@@ -110,14 +100,16 @@ final class HttpDownloadService: @unchecked Sendable {
         }
     }
 
-    /// Forward from `application(_:handleEventsForBackgroundURLSession:completionHandler:)`.
-    func handleBackgroundEvents(identifier: String, completionHandler: @escaping () -> Void) {
-        guard identifier == Self.sessionIdentifier, let transport else {
-            completionHandler()
-            return
+    /// Once, after updating from a version that used a background session: end that session. Never on the main thread,
+    /// where creating it once made iOS stop the app for taking too long to open.
+    private static func discardOldBackgroundSession() {
+        let done = "httpOldBackgroundSessionDiscarded"
+        guard !UserDefaults.standard.bool(forKey: done) else { return }
+        let identifier = "\(Bundle.main.bundleIdentifier ?? "iTorrentPlus").http-downloads"
+        DispatchQueue.global(qos: .utility).async {
+            InAppTransport.discardBackgroundSession(identifier: identifier)
+            UserDefaults.standard.set(true, forKey: done)
         }
-        start()
-        transport.setBackgroundEventsCompletionHandler { completionHandler() }
     }
 
     // MARK: - List support (Phase 4, step 2)

@@ -1,7 +1,8 @@
 import Foundation
 import DownloadSupport
 
-/// Queue, scheduling, retries, pause/resume, recovery and assembly for HTTP downloads.
+/// Queue, scheduling, retries, pause/resume and recovery for HTTP downloads. Each download is written into its file in
+/// the downloads folder while it arrives.
 /// All state lives inside this actor; the network is reached only through `HttpTransport`.
 public actor HttpDownloadManager {
     // MARK: dependencies
@@ -24,13 +25,10 @@ public actor HttpDownloadManager {
     private var probeToken: [UUID: Int] = [:]
     private var probeAttempts: [UUID: Int] = [:]
     private var restartIfChanged: Set<UUID> = []
-    private var assembling: Set<UUID> = []
-    /// Downloads removed while their file was being assembled (id -> also delete the finished file).
-    /// The assembly task cannot be stopped, so `assemblyFinished` tidies up once it ends.
-    private var removedWhileAssembling: [UUID: Bool] = [:]
-    /// Test seam: awaited by an assembly task before it starts. Nil in production.
-    var assemblyGate: (@Sendable () async -> Void)?
-    private var assemblyAttempts: [UUID: Int] = [:]
+    private var finishRestarts: [UUID: Int] = [:]
+    /// How a part left by an earlier version gets into the file (replaced by tests).
+    private var partCopier: @Sendable (URL, URL, Int64) throws -> Void = { try HttpDownloadManager.copy($0, into: $1, at: $2) }
+    func setPartCopier(_ copier: @escaping @Sendable (URL, URL, Int64) throws -> Void) { partCopier = copier }
     private var eventTask: Task<Void, Never>?
     private var persistTask: Task<Void, Never>?
     private var lastPublish: TimeInterval = -100
@@ -62,18 +60,20 @@ public actor HttpDownloadManager {
             for await event in events { await self?.handle(event) }
         }
         let loaded = (try? persistence.load()) ?? []
-        let live = await transport.liveChunks()
         let persistence = self.persistence
-        let report = RecoveryPlanner.reconcile(records: loaded, liveChunks: Set(live.map(\.key)),
-                                               partLength: { persistence.partLength(for: $0, chunk: $1) }, autoResume: true)
+        let folder = downloadsDirectory
+        let report = RecoveryPlanner.reconcile(records: loaded, partLength: { persistence.partLength(for: $0, chunk: $1) },
+                                               hasFile: { record in
+            record.targetFilename.map { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) } ?? false
+        }, autoResume: true)
         for r in report.records {
             records[r.id] = r; order.append(r.id)
-            inFlight[r.id] = Set(live.filter { $0.key.id == r.id }.map(\.key.index))
+            if let seconds = r.activeSeconds { statistics.restore(id: r.id, activeSeconds: seconds) }
         }
-        for l in live where records[l.key.id] != nil { tokens[l.key] = l.token }
+        for id in order { adoptLegacyParts(id) }
         persistence.removeOrphanedParts(keeping: Set(order))
-        removeStaleAssemblyFiles()      // before an assembly below creates a new one
-        for (id, action) in report.actions where action == .assemble { beginAssembly(id) }
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(".incoming"))   // where earlier versions joined parts
+        for (id, action) in report.actions where action == .assemble { finishDownload(id) }
         persistNow(); publish(force: true); schedule()
     }
 
@@ -145,16 +145,13 @@ public actor HttpDownloadManager {
 
     public func remove(_ id: UUID, deleteFiles: Bool) throws {
         let r = try require(id)
-        stopWork(id)
-        if assembling.contains(id) {
-            // The parts are still being read and the final file is still being written: leave both to `assemblyFinished`.
-            removedWhileAssembling[id] = deleteFiles
-        } else {
-            persistence.removeParts(for: id)
-        }
-        if deleteFiles, let name = r.finalFilename { try? FileManager.default.removeItem(at: downloadsDirectory.appendingPathComponent(name)) }
+        stopWork(id)                        // after this nothing writes into the file any more
+        persistence.removeParts(for: id)
+        // A file that is not complete is of no use to anyone; a finished one only goes when asked.
+        if r.status != .completed { deleteFile(named: r.targetFilename) }
+        else if deleteFiles { deleteFile(named: r.finalFilename) }
         records[id] = nil; order.removeAll { $0 == id }
-        inFlight[id] = nil; probeAttempts[id] = nil; assemblyAttempts[id] = nil
+        inFlight[id] = nil; probeAttempts[id] = nil; finishRestarts[id] = nil
         statistics.remove(id: id)
         persistNow(); publish(force: true); schedule()
     }
@@ -167,10 +164,6 @@ public actor HttpDownloadManager {
 
     /// Writes the queue to disk now (also used by tests and when the app is about to be suspended).
     public func flush() { persistNow() }
-
-    // Test seams (internal).
-    func setAssemblyGate(_ gate: (@Sendable () async -> Void)?) { assemblyGate = gate }
-    var pendingAssemblyCount: Int { assembling.count }
 
     // MARK: scheduling
 
@@ -199,15 +192,18 @@ public actor HttpDownloadManager {
     }
 
     private func fillChunks(_ id: UUID) {
-        guard var r = records[id], r.status == .downloading || r.status == .retrying else { return }
+        guard let waiting = records[id], waiting.status == .downloading || waiting.status == .retrying else { return }
+        let free = waiting.connectionCount - (inFlight[id]?.count ?? 0)
+        guard free > 0, waiting.chunks.contains(where: { $0.phase == .pending && retryWait[LiveChunkKey(id: id, index: $0.index)] == nil })
+        else { refreshStatus(id); return }
+        guard ensureTarget(id), var r = records[id], let name = r.targetFilename else { return }
+
         var running = inFlight[id] ?? []
         var changed = false
         for i in r.chunks.indices where r.chunks[i].phase == .pending && running.count < r.connectionCount {
             let key = LiveChunkKey(id: id, index: r.chunks[i].index)
             if retryWait[key] != nil { continue }
-            let spec = makeSpec(r, chunk: r.chunks[i])
-            try? FileManager.default.createDirectory(at: persistence.partsDirectory(for: id), withIntermediateDirectories: true)
-            try? FileManager.default.removeItem(at: spec.destination)
+            let spec = makeSpec(r, chunk: r.chunks[i], file: downloadsDirectory.appendingPathComponent(name))
             r.chunks[i].phase = .inFlight; r.chunks[i].bytesReceived = 0
             running.insert(r.chunks[i].index)
             tokens[key] = spec.token
@@ -219,7 +215,7 @@ public actor HttpDownloadManager {
         refreshStatus(id)
     }
 
-    private func makeSpec(_ r: HttpDownloadRecord, chunk: ChunkState) -> ChunkRequestSpec {
+    private func makeSpec(_ r: HttpDownloadRecord, chunk: ChunkState, file: URL) -> ChunkRequestSpec {
         var range: ClosedRange<Int64>?
         var ifRange: String?
         if r.acceptsRanges == true, let cr = chunk.range {
@@ -228,7 +224,90 @@ public actor HttpDownloadManager {
         }
         return ChunkRequestSpec(downloadID: r.id, chunkIndex: chunk.index, url: r.currentURL, range: range, ifRange: ifRange,
                                 headers: r.requestHeaders, allowsCellular: settings.allowsCellular,
-                                destination: persistence.partURL(for: r.id, chunk: chunk.index))
+                                destination: file, offset: range?.lowerBound ?? 0)
+    }
+
+    // MARK: the download's file
+
+    /// Makes sure the file the chunks write into exists. A new one gets a free name and, when the size is known, its full
+    /// length (without occupying the space yet). If an earlier file is gone (moved or deleted in Files), what had been
+    /// written went with it, so those chunks are asked for again. False: the download has been failed.
+    private func ensureTarget(_ id: UUID) -> Bool {
+        guard var r = records[id] else { return false }
+        let files = FileManager.default
+        if let name = r.targetFilename {
+            if files.fileExists(atPath: downloadsDirectory.appendingPathComponent(name).path) { return true }
+            transport.cancel(downloadID: id, chunk: nil)
+            for key in tokens.keys where key.id == id { tokens[key] = nil }
+            inFlight[id] = []
+            for i in r.chunks.indices { r.chunks[i].phase = .pending; r.chunks[i].bytesReceived = 0 }
+            r.targetFilename = nil
+            r.lastError = "The file was moved or deleted; downloading it again."
+        }
+        do {
+            try files.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
+            let name = UniqueFilename.resolve(FilenameSanitizer.sanitize(r.filename)) {
+                files.fileExists(atPath: downloadsDirectory.appendingPathComponent($0).path)
+            }
+            let url = downloadsDirectory.appendingPathComponent(name)
+            guard files.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+            if let total = r.totalBytes, total > 0 {
+                let handle = try FileHandle(forWritingTo: url)
+                defer { try? handle.close() }
+                try handle.truncate(atOffset: UInt64(total))
+            }
+            r.targetFilename = name
+        } catch {
+            records[id] = r
+            failTerminal(id, "The file could not be created: \(URLRedaction.redactingURLs(in: error.localizedDescription))")
+            return false
+        }
+        records[id] = r
+        persistNow()            // the file is on disk: remember which one it is before writing into it
+        return true
+    }
+
+    private func deleteFile(named name: String?) {
+        guard let name else { return }
+        try? FileManager.default.removeItem(at: downloadsDirectory.appendingPathComponent(name))
+    }
+
+    /// Earlier versions stored each finished chunk in a part file and joined them at the end. Move what is there into the
+    /// download's own file, one part at a time, so that no progress is lost and little extra space is needed.
+    private func adoptLegacyParts(_ id: UUID) {
+        guard let r = records[id], r.status != .completed else { return }
+        let parts = r.chunks.filter { $0.phase == .done && persistence.partLength(for: id, chunk: $0.index) != nil }
+        guard !parts.isEmpty, ensureTarget(id), let name = records[id]?.targetFilename else { return }
+        let file = downloadsDirectory.appendingPathComponent(name)
+        for chunk in parts {
+            let part = persistence.partURL(for: id, chunk: chunk.index)
+            do {
+                if r.chunks.count == 1 {                // the part is the whole file: moving needs no extra space
+                    try FileManager.default.removeItem(at: file)
+                    try FileManager.default.moveItem(at: part, to: file)
+                } else {
+                    try partCopier(part, file, chunk.start)
+                    try FileManager.default.removeItem(at: part)
+                }
+            } catch {
+                guard var changed = records[id], let i = changed.chunks.firstIndex(where: { $0.index == chunk.index }) else { continue }
+                changed.chunks[i].phase = .pending; changed.chunks[i].bytesReceived = 0
+                records[id] = changed                   // fetch this one again
+            }
+        }
+    }
+
+    private static func copy(_ source: URL, into file: URL, at offset: Int64) throws {
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: file)
+        defer { try? output.close() }
+        try output.seek(toOffset: UInt64(offset))
+        while try drained({ () throws -> Bool in
+            guard let data = try input.read(upToCount: 1 << 20), !data.isEmpty else { return false }
+            try output.write(contentsOf: data)
+            return true
+        }) {}
     }
 
     private func refreshStatus(_ id: UUID) {
@@ -316,8 +395,11 @@ public actor HttpDownloadManager {
             r.chunks = ChunkPlanner.plan(totalBytes: r.totalBytes, acceptsRanges: result.acceptsRanges,
                                          connections: r.connectionCount, config: settings.chunking)
         }
+        if !keepChunks { deleteFile(named: r.targetFilename); r.targetFilename = nil }
         if let total = r.totalBytes {
-            let needed = total + settings.chunking.maxChunkSize
+            // What is already written occupies its space.
+            let written = r.chunks.reduce(into: Int64(0)) { if $1.phase == .done { $0 += $1.length ?? 0 } }
+            let needed = max(0, total - written) + settings.chunking.maxChunkSize
             if (try? spaceGuard.ensure(requiredBytes: needed, at: downloadsDirectory)) == nil {
                 records[id] = r
                 fail(id, attention: .insufficientSpace, "Not enough free space for this download.")
@@ -328,7 +410,7 @@ public actor HttpDownloadManager {
         records[id] = r
         statistics.resume(id: id, at: clock.now(), downloadedBytes: r.downloadedBytes)
         persistNow(); publish(force: true)
-        if r.chunks.isEmpty { beginAssembly(id) } else { schedule() }
+        if r.chunks.isEmpty { finishDownload(id) } else { schedule() }
     }
 
     // MARK: transport events
@@ -380,25 +462,19 @@ public actor HttpDownloadManager {
             if chunk.isOpenEnded { r.chunks[i].end = size - 1; r.totalBytes = size }
             records[id] = r
             statistics.update(id: id, downloadedBytes: r.downloadedBytes, at: clock.now())
-            if r.allChunksDone { persistNow(); publish(force: true); beginAssembly(id) }
+            if r.allChunksDone { persistNow(); publish(force: true); finishDownload(id) }
             else { schedulePersist(); publish(force: false); schedule() }
         case .rangeIgnored:
-            discardPart(id, index)
             fallBackToSingleStream(id)
         case .fileChanged, .unsatisfiable:
-            discardPart(id, index)
             fail(id, attention: .fileChanged, "The file changed on the server.")
         case .accessDenied(let code):
-            discardPart(id, index)
             fail(id, attention: code == 401 ? .authenticationRequired : .accessDenied, "The server refused access (\(code)).")
         case .rangeMismatch(let why):
-            discardPart(id, index)
             retryChunk(id, index, reason: why, exhausted: .rangeUnreliable)
         case .retryable(let code):
-            discardPart(id, index)
             retryChunk(id, index, reason: "server answered \(code)", exhausted: nil)
         case .failed(let code):
-            discardPart(id, index)
             failTerminal(id, "Unexpected server answer (\(code)).")
         }
     }
@@ -406,13 +482,15 @@ public actor HttpDownloadManager {
     private func chunkFailed(_ id: UUID, _ index: Int, _ failure: TransportFailure) {
         guard let r = records[id], let i = r.chunks.firstIndex(where: { $0.index == index }), r.chunks[i].phase == .inFlight else { return }
         inFlight[id]?.remove(index)
-        discardPart(id, index)
         switch failure.kind {
         case .cancelled:
             var r2 = r; r2.chunks[i].phase = .pending; r2.chunks[i].bytesReceived = 0; records[id] = r2
         case .insecureRedirect:
             failTerminal(id, "Redirect to an unencrypted address was blocked.")
-        case .connectivity, .other:
+        case .outOfSpace:
+            fail(id, attention: .insufficientSpace, "Not enough free space to save the file.")
+        case .connectivity, .fileUnavailable, .other:
+            // A missing file is noticed when the next request is prepared (`ensureTarget`).
             retryChunk(id, index, reason: URLRedaction.redactingURLs(in: failure.message), exhausted: nil)
         }
     }
@@ -451,7 +529,7 @@ public actor HttpDownloadManager {
     /// The server turned out to ignore `Range`: restart this download as one plain request.
     private func fallBackToSingleStream(_ id: UUID) {
         guard var r = records[id] else { return }
-        stopWork(id, keepStatus: true)
+        stopWork(id)
         persistence.removeParts(for: id)
         r.acceptsRanges = false
         r.chunks = ChunkPlanner.plan(totalBytes: r.totalBytes, acceptsRanges: false, connections: 1, config: settings.chunking)
@@ -463,94 +541,45 @@ public actor HttpDownloadManager {
         persistNow(); publish(force: true); schedule()
     }
 
-    // MARK: assembly
+    // MARK: finishing
 
-    /// Hidden folder where the parts of a download are joined.
-    private var incomingDirectory: URL { downloadsDirectory.appendingPathComponent(".incoming", isDirectory: true) }
-
-    /// A crash or kill while parts were being joined leaves a half-written copy behind. Nothing reuses it (recovery joins the
-    /// parts again from the start), so without this every such crash keeps gigabytes of storage.
-    private func removeStaleAssemblyFiles() {
-        guard assembling.isEmpty else { return }        // never touch a file that is being written now
-        let work = incomingDirectory
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: work.path)) ?? []
-        for name in names where (name as NSString).pathExtension == FileAssembler.temporaryExtension {
-            try? FileManager.default.removeItem(at: work.appendingPathComponent(name))
-        }
-    }
-
-    private func beginAssembly(_ id: UUID) {
-        guard var r = records[id], !assembling.contains(id) else { return }
-        assembling.insert(id)
-        r.status = .assembling
-        records[id] = r
-        let parts = r.chunks.sorted { $0.index < $1.index }.map {
-            AssemblyPart(url: persistence.partURL(for: id, chunk: $0.index), expectedLength: $0.length)
-        }
-        let total = r.totalBytes
-        let name = r.filename
-        let finalDir = downloadsDirectory
-        let work = incomingDirectory
-        let needed = spaceGuard.requiredWithHeadroom(total ?? 0)
-        let available = (try? spaceGuard.provider.availableBytes(at: downloadsDirectory)) ?? 0
-        let policy: PartPolicy = available >= needed ? .keepUntilFinished : .consumeAsWritten
-        persistNow(); publish(force: true)
-        let gate = assemblyGate
-        Task.detached { [weak self] in
-            await gate?()
-            let outcome: Result<URL, Error>
-            do {
-                let url = try FileAssembler().assemble(parts: parts, expectedTotal: total, finalDirectory: finalDir,
-                                                       desiredFilename: name, workDirectory: work, policy: policy)
-                outcome = .success(url)
-            } catch { outcome = .failure(error) }
-            await self?.assemblyFinished(id, outcome)
-        }
-    }
-
-    private func assemblyFinished(_ id: UUID, _ outcome: Result<URL, Error>) {
-        assembling.remove(id)
-        if let deleteFiles = removedWhileAssembling.removeValue(forKey: id) {
-            // The download was removed while its file was being assembled.
-            persistence.removeParts(for: id)
-            if deleteFiles, case .success(let url) = outcome { try? FileManager.default.removeItem(at: url) }
+    /// Every chunk has been written into the file.
+    private func finishDownload(_ id: UUID) {
+        if records[id]?.chunks.isEmpty == true, !ensureTarget(id) { return }        // an empty file has no chunk to create it
+        guard var r = records[id] else { return }
+        // The file has its full size from the start, so only the chunks can say whether everything is in it.
+        guard r.chunks.isEmpty || r.allChunksDone else {
+            r.status = .queued; records[id] = r
+            schedule()
             return
         }
-        guard var r = records[id] else { return }
-        switch outcome {
-        case .success(let url):
-            r.status = .completed; r.finalFilename = url.lastPathComponent; r.completedAt = clock.date()
-            r.lastError = nil; r.attention = nil
-            if let t = r.totalBytes { for i in r.chunks.indices { r.chunks[i].bytesReceived = r.chunks[i].length ?? t } }
-            records[id] = r
-            persistence.removeParts(for: id)
-            statistics.pause(id: id)
-        case .failure(let error):
-            let attempts = (assemblyAttempts[id] ?? 0) + 1
-            assemblyAttempts[id] = attempts
-            switch error as? AssemblyError {
-            case .partMissing(let i)?, .partSizeMismatch(let i, _, _)?:
-                if let k = r.chunks.firstIndex(where: { $0.index == i }), attempts <= 2 {
-                    r.chunks[k].phase = .pending; r.status = .downloading; records[id] = r
-                    persistNow(); publish(force: true); schedule(); return
-                }
-                records[id] = r; failTerminal(id, "A downloaded part is damaged."); return
-            case .totalMismatch?, .failedAfterConsuming?:
-                if attempts <= 1 {
-                    persistence.removeParts(for: id)
-                    for k in r.chunks.indices { r.chunks[k].phase = .pending; r.chunks[k].bytesReceived = 0 }
-                    r.status = .downloading; records[id] = r
-                    persistNow(); publish(force: true); schedule(); return
-                }
-                records[id] = r; failTerminal(id, "The file could not be assembled."); return
-            default:
-                records[id] = r
-                let enoughSpace = (try? spaceGuard.ensure(requiredBytes: 0, at: downloadsDirectory)) != nil
-                if enoughSpace { failTerminal(id, "The file could not be saved: \(URLRedaction.redactingURLs(in: error.localizedDescription))") }
-                else { fail(id, attention: .insufficientSpace, "Not enough free space to save the file.") }
-                return
-            }
+        let url = r.targetFilename.map { downloadsDirectory.appendingPathComponent($0) }
+        guard let url, var size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size].flatMap({ ($0 as? NSNumber)?.int64Value })
+        else { restartFromZero(id, "The file was moved or deleted; downloading it again."); return }
+        if let total = r.totalBytes, size > total, let handle = try? FileHandle(forWritingTo: url) {
+            // Left over from an earlier, longer attempt of unknown length.
+            if (try? handle.truncate(atOffset: UInt64(total))) != nil { size = total }
+            try? handle.close()
         }
+        if let total = r.totalBytes, size != total { restartFromZero(id, "The file has the wrong size; downloading it again."); return }
+        r.status = .completed; r.finalFilename = r.targetFilename; r.completedAt = clock.date()
+        r.lastError = nil; r.attention = nil
+        if let t = r.totalBytes { for i in r.chunks.indices { r.chunks[i].bytesReceived = r.chunks[i].length ?? t } }
+        records[id] = r
+        persistence.removeParts(for: id)
+        statistics.pause(id: id)
+        persistNow(); publish(force: true); schedule()
+    }
+
+    private func restartFromZero(_ id: UUID, _ reason: String) {
+        finishRestarts[id, default: 0] += 1
+        guard finishRestarts[id] == 1 else { failTerminal(id, "The file could not be saved."); return }
+        stopWork(id)
+        guard var r = records[id] else { return }
+        deleteFile(named: r.targetFilename); r.targetFilename = nil
+        for i in r.chunks.indices { r.chunks[i].phase = .pending; r.chunks[i].bytesReceived = 0 }
+        r.status = .downloading; r.lastError = reason
+        records[id] = r
         persistNow(); publish(force: true); schedule()
     }
 
@@ -562,7 +591,7 @@ public actor HttpDownloadManager {
     }
 
     /// Cancels every transport request and retry timer of a download.
-    private func stopWork(_ id: UUID, keepStatus: Bool = false) {
+    private func stopWork(_ id: UUID) {
         transport.cancel(downloadID: id, chunk: nil)
         for key in retryWait.keys where key.id == id { retryWait[key]?.cancel(); retryWait[key] = nil }
         inFlight[id] = []
@@ -572,13 +601,8 @@ public actor HttpDownloadManager {
 
     private func discardInFlightProgress(_ r: inout HttpDownloadRecord) {
         for i in r.chunks.indices where r.chunks[i].phase == .inFlight {
-            r.chunks[i].phase = .pending; r.chunks[i].bytesReceived = 0
-            try? FileManager.default.removeItem(at: persistence.partURL(for: r.id, chunk: r.chunks[i].index))
+            r.chunks[i].phase = .pending; r.chunks[i].bytesReceived = 0     // the bytes are overwritten on the next attempt
         }
-    }
-
-    private func discardPart(_ id: UUID, _ index: Int) {
-        try? FileManager.default.removeItem(at: persistence.partURL(for: id, chunk: index))
     }
 
     private func fail(_ id: UUID, attention: AttentionReason, _ message: String) {
@@ -603,6 +627,7 @@ public actor HttpDownloadManager {
 
     private func persistNow() {
         persistTask?.cancel(); persistTask = nil
+        for id in order { if let seconds = statistics.activeTime(id: id) { records[id]?.activeSeconds = seconds } }
         try? persistence.save(order.compactMap { records[$0] })
     }
 
@@ -623,4 +648,13 @@ public actor HttpDownloadManager {
         lastPublish = t
         continuation.yield(order.compactMap { records[$0] })
     }
+}
+
+/// Runs `body` in its own autorelease pool where there is one (Apple systems), so its temporary objects are freed at once.
+private func drained<T>(_ body: () throws -> T) rethrows -> T {
+    #if canImport(ObjectiveC)
+    return try autoreleasepool(invoking: body)
+    #else
+    return try body()
+    #endif
 }

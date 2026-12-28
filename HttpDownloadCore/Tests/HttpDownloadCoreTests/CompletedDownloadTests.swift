@@ -22,7 +22,7 @@ final class CompletedDownloadTests: XCTestCase {
     func testRecoveryLeavesAFinishedDownloadAlone() {
         let finished = record(.completed, chunks: chunks(received: 100))
         // part files are gone after completion, exactly as on a real device
-        let report = RecoveryPlanner.reconcile(records: [finished], liveChunks: [], partLength: { _, _ in nil }, autoResume: true)
+        let report = RecoveryPlanner.reconcile(records: [finished], partLength: { _, _ in nil }, autoResume: true)
         let after = report.records[0]
         XCTAssertEqual(after.status, .completed)
         XCTAssertEqual(after.chunks.map(\.phase), [.done, .done, .done, .done])
@@ -33,7 +33,7 @@ final class CompletedDownloadTests: XCTestCase {
 
     func testPausedDownloadsStillGetTheirBookkeepingRepaired() {
         let paused = record(.paused, chunks: chunks(received: 100))
-        let report = RecoveryPlanner.reconcile(records: [paused], liveChunks: [], partLength: { _, _ in nil }, autoResume: true)
+        let report = RecoveryPlanner.reconcile(records: [paused], partLength: { _, _ in nil }, autoResume: true)
         XCTAssertEqual(report.records[0].chunks.map(\.phase), [.pending, .pending, .pending, .pending])
     }
 
