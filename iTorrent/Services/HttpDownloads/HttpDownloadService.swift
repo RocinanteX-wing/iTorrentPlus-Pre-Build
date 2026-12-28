@@ -47,6 +47,7 @@ final class HttpDownloadService: @unchecked Sendable {
     private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "iTorrent+", category: "HttpDownloads")
     private let recordsSubject = CurrentValueSubject<[HttpDownloadRecord], Never>([])
     private let manager: HttpDownloadManager?
+    private let transport: InAppTransport?          // also used to check a link before it is added
     private var cancellables = Set<AnyCancellable>()
     private let lock = NSLock()
     private var started = false
@@ -56,15 +57,18 @@ final class HttpDownloadService: @unchecked Sendable {
         do {
             let environment = try HttpDownloadEnvironment.standard()
             let persistence = environment.makePersistence()
+            let transport = InAppTransport()        // transfers run inside the app, like torrents
+            self.transport = transport
             self.manager = HttpDownloadManager(
                 persistence: persistence,
-                transport: InAppTransport(),     // transfers run inside the app, like torrents
+                transport: transport,
                 downloadsDirectory: environment.downloadsDirectory,
                 settings: Self.settings(from: PreferencesStorage.shared)
             )
             self.downloadsDirectory = environment.downloadsDirectory
         } catch {
             self.manager = nil
+            self.transport = nil
             self.downloadsDirectory = nil
             logger.error("HTTP downloads are unavailable: \(error.localizedDescription, privacy: .public)")
             Log.http.error("HTTP downloads are unavailable: \(error.localizedDescription)")
