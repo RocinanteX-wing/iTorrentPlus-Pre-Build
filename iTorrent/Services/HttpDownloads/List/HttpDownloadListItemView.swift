@@ -43,6 +43,8 @@ struct HttpDownloadListItemView: MvvmSwiftUICellProtocol {
             .font(.footnote)
             ProgressView(value: viewModel.progress)
         }
+        // Without this the separator lines up with the text of the "Not encrypted" label, further in than other rows.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .swipeActions {
             Button(role: .destructive) {
                 viewModel.confirmRemove()
