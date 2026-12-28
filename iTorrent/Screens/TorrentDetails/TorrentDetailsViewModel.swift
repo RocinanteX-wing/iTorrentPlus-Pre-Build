@@ -160,7 +160,7 @@ extension TorrentDetailsViewModel {
     }
 
     func resume() {
-        torrentHandle.resume()
+        torrentHandle.resumeByUser()
     }
 
     func pause() {

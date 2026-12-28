@@ -82,6 +82,9 @@ extension TorrentService {
         else { return }
 
         let oldSnapshot = handle.snapshot
+#if os(iOS)
+        handle.forgetSeedingChoice()        // added again, it starts like any new torrent
+#endif
         handle.deleteMetadata()
         session.removeTorrent(handle, deleteFiles: deleteFiles)
         let updateModel = TorrentService.TorrentUpdateModel(oldSnapshot: oldSnapshot, handle: nil)
@@ -203,6 +206,13 @@ private extension TorrentHandle {
                         pause()
                         updateSnapshot()
                     }
+#if os(iOS)
+                    // The same rule for a torrent that is seeding without having just finished, e.g. after a restart.
+                    if mustStopSeeding {
+                        pause()
+                        updateSnapshot()
+                    }
+#endif
                     let preparedSnapshot = snapshot
                     let updateModel = TorrentService.TorrentUpdateModel(oldSnapshot: oldSnapshot, handle: self)
 

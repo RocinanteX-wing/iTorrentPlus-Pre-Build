@@ -145,7 +145,7 @@ extension TorrentListViewModel {
         let torrentModels = indexPaths.compactMap { sections[$0.section].items[$0.item] as? TorrentListItemViewModel }
         torrentModels.forEach { 
             guard $0.torrentHandle.snapshot.canResume else { return }
-            $0.torrentHandle.resume()
+            $0.torrentHandle.resumeByUser()
         }
     }
 

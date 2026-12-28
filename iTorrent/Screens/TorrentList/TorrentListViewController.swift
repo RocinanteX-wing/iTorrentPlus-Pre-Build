@@ -146,7 +146,7 @@ class TorrentListViewController<VM: TorrentListViewModel>: BaseViewController<VM
                     TorrentDetailsViewModel.resolveVC(with: torrentHandle)
                 } actionProvider: { _ in
                     let start = UIAction(title: %"details.start", image: .init(systemName: "play.fill"), attributes: torrentHandle.snapshot.canResume ? [] : .hidden, handler: { _ in
-                        torrentHandle.resume()
+                        torrentHandle.resumeByUser()
                     })
                     let pause = UIAction(title: %"details.pause", image: .init(systemName: "pause.fill"), attributes: torrentHandle.snapshot.canPause ? [] : .hidden, handler: { _ in
                         torrentHandle.pause()
@@ -169,7 +169,7 @@ class TorrentListViewController<VM: TorrentListViewModel>: BaseViewController<VM
                     nil
                 } actionProvider: { _ in
                     let start = UIAction(title: %"details.start", image: .init(systemName: "play.fill"), handler: { _ in
-                        handles.forEach { $0.resume() }
+                        handles.forEach { $0.resumeByUser() }
                     })
                     let pause = UIAction(title: %"details.pause", image: .init(systemName: "pause.fill"), attributes: handles.contains(where: { $0.snapshot.canPause }) ? [] : .hidden, handler: { _ in
                         handles.forEach { $0.pause() }
