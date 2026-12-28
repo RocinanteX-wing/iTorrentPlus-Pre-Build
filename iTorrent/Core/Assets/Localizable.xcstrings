@@ -5736,7 +5736,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "欢迎使用iTorrent"
+            "value" : "欢迎使用iTorrent+"
           }
         }
       }
@@ -10489,7 +10489,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用WebDav客户端连接iTorrent"
+            "value" : "使用WebDav客户端连接iTorrent+"
           }
         }
       }
@@ -11087,7 +11087,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果移除这个存储，则将无法通过iTorrent访问与之相关的所有Torrent"
+            "value" : "如果移除这个存储，则将无法通过iTorrent+访问与之相关的所有Torrent"
           }
         }
       }
@@ -11318,7 +11318,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果使用外部储存，请在关闭iTorrent后再将其弹出。否则，iTorrent将无法保证您下载的文件的安全，并且可能会破坏被弹出的储存中Torrent的状态。"
+            "value" : "如果使用外部储存，请在关闭iTorrent+后再将其弹出。否则，iTorrent+将无法保证您下载的文件的安全，并且可能会破坏被弹出的储存中Torrent的状态。"
           }
         }
       }
