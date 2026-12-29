@@ -143,6 +143,14 @@ public actor HttpDownloadManager {
         persistNow(); publish(force: true); schedule()
     }
 
+    /// Takes effect with the next request; what is already being received is not interrupted.
+    public func setPriorities(_ id: UUID, _ priorities: DownloadPriorities) throws {
+        var r = try require(id)
+        r.priorities = priorities
+        records[id] = r
+        persistNow(); publish(force: true); schedule()
+    }
+
     public func remove(_ id: UUID, deleteFiles: Bool) throws {
         let r = try require(id)
         stopWork(id)                        // after this nothing writes into the file any more
@@ -200,7 +208,8 @@ public actor HttpDownloadManager {
 
         var running = inFlight[id] ?? []
         var changed = false
-        for i in r.chunks.indices where r.chunks[i].phase == .pending && running.count < r.connectionCount {
+        for i in ChunkOrder.pending(r.chunks, priorities: r.priorities ?? .init(), connections: r.connectionCount)
+        where running.count < r.connectionCount {
             let key = LiveChunkKey(id: id, index: r.chunks[i].index)
             if retryWait[key] != nil { continue }
             let spec = makeSpec(r, chunk: r.chunks[i], file: downloadsDirectory.appendingPathComponent(name))
