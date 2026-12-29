@@ -36,6 +36,7 @@ class HttpDownloadDetailsViewModel: BaseCollectionViewModelWith<UUID>, @unchecke
         var showsSpeed: Bool
         var showsProblem: Bool
         var canChangeConnections: Bool
+        var showsPriorities: Bool
     }
 
     override func prepare(with model: UUID) {
@@ -85,6 +86,8 @@ class HttpDownloadDetailsViewModel: BaseCollectionViewModelWith<UUID>, @unchecke
     private let timeLeftModel = DetailCellViewModel(title: %"details.speed.timeRemains")
 
     private lazy var connectionsMenuModel = MenuButtonCellViewModel(with: .init(title: "Connections", isBold: true, dismissSelection: { [weak self] in self?.dismissSelection.send() }))
+    private lazy var prioritiesMenuModel = MenuButtonCellViewModel(with: .init(title: %"details.downloading.downloadPriorities", isBold: true, dismissSelection: { [weak self] in self?.dismissSelection.send() }))
+    private var prioritiesInMenu: DownloadPriorities?
     private let progressModel = TorrentDetailProgressCellViewModel(title: %"details.downloading.progress")
 
     private let sourceModel = DetailCellViewModel(title: "Source", spacer: 80)
@@ -102,8 +105,8 @@ class HttpDownloadDetailsViewModel: BaseCollectionViewModelWith<UUID>, @unchecke
     private let retriesModel = DetailCellViewModel(title: "Retries")
     private let activeTimeModel = DetailCellViewModel(title: "Active time")
 
-    private lazy var showInFilesModel = DetailCellViewModel(title: "Show in Files") { [unowned self] in
-        showInFiles()
+    private lazy var filesModel = DetailCellViewModel(title: %"details.actions.files") { [unowned self] in
+        navigate(to: HttpFilesViewModel.self, with: downloadID, by: .show)
     }
 }
 
@@ -139,16 +142,6 @@ extension HttpDownloadDetailsViewModel {
 
     var linkURL: URL? { record?.originalURL }
 
-    func showInFiles() {
-        guard let folder = HttpDownloadService.shared.downloadsDirectory,
-              let encoded = folder.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let url = URL(string: "shareddocuments://\(encoded)")
-        else { return }
-        DispatchQueue.main.async {
-            UIApplication.shared.open(url)
-        }
-    }
-
     private func run(_ command: @escaping @Sendable (UUID) async throws -> Void) {
         let id = downloadID
         Task { [weak self] in
@@ -163,6 +156,13 @@ extension HttpDownloadDetailsViewModel {
     @MainActor
     private func presentError(_ error: Error) {
         alert(title: %"common.error", message: HttpDownloadErrorText.message(for: error), actions: [.init(title: %"common.close", style: .cancel)])
+    }
+
+    private func togglePriority(_ keyPath: WritableKeyPath<DownloadPriorities, Bool>) {
+        guard var value = record.map({ $0.priorities ?? DownloadPriorities() }) else { return }
+        value[keyPath: keyPath].toggle()
+        let chosen = value
+        run { try await HttpDownloadService.shared.setPriorities(chosen, for: $0) }
     }
 
     private func setConnections(_ count: Int) {
@@ -193,6 +193,12 @@ private extension HttpDownloadDetailsViewModel {
             connectionsInMenu = record.connectionCount
             connectionsMenuModel.menu = makeConnectionsMenu(current: record.connectionCount)
         }
+        let priorities = record.priorities ?? DownloadPriorities()
+        if prioritiesInMenu != priorities {
+            prioritiesInMenu = priorities
+            prioritiesMenuModel.value = Self.priorityValue(priorities)
+            prioritiesMenuModel.menu = makePrioritiesMenu(current: priorities)
+        }
         progressModel.progress = record.fractionCompleted ?? (record.status == .completed ? 1 : 0)
         progressModel.segmentedProgress = record.segmentProgress()
 
@@ -221,11 +227,11 @@ private extension HttpDownloadDetailsViewModel {
             activeTimeModel.detail = "0s"
         }
 
-        showInFilesModel.isEnabled = HttpDownloadService.shared.downloadsDirectory != nil
-
         let newLayout = Layout(showsSpeed: record.status.httpLiveActivityPhase == .downloading,
                                showsProblem: record.problemDescription != nil,
-                               canChangeConnections: record.status != .completed && record.status != .assembling)
+                               canChangeConnections: record.status != .completed && record.status != .assembling,
+                               // Only a download fetched in pieces has an order to choose.
+                               showsPriorities: record.status != .completed && record.acceptsRanges == true && record.chunks.count > 1)
         if newLayout != layout {
             layout = newLayout
             reload(with: newLayout)
@@ -262,6 +268,9 @@ private extension HttpDownloadDetailsViewModel {
             if layout.canChangeConnections {
                 connectionsMenuModel
             }
+            if layout.showsPriorities {
+                prioritiesMenuModel
+            }
             progressModel
         })
 
@@ -284,8 +293,36 @@ private extension HttpDownloadDetailsViewModel {
         })
 
         sections.append(.init(id: "actions", header: %"details.actions") {
-            showInFilesModel
+            filesModel
         })
+    }
+
+    /// The same two switches, pictures and texts as on a torrent.
+    func makePrioritiesMenu(current: DownloadPriorities) -> UIMenu {
+        UIMenu(options: [], children: [
+            UIAction(title: %"details.downloading.sequential", image: .numbersCapsule, attributes: [.keepsMenuPresented],
+                     state: current.sequential ? .on : .off) { [weak self] _ in
+                self?.togglePriority(\.sequential)
+            },
+            UIAction(title: %"details.downloading.firstAndLast", image: .arrowLeftAndRightCapsule, attributes: [.keepsMenuPresented],
+                     state: current.firstAndLast ? .on : .off) { [weak self] _ in
+                self?.togglePriority(\.firstAndLast)
+            },
+        ])
+    }
+
+    static func priorityValue(_ priorities: DownloadPriorities) -> NSAttributedString {
+        let images: [UIImage] = (priorities.sequential ? [.numbersCapsule] : [])
+            + (priorities.firstAndLast ? [.arrowLeftAndRightCapsule] : [])
+        guard !images.isEmpty else { return NSAttributedString(string: "None") }
+        let result = NSMutableAttributedString()
+        for image in images {
+            if result.length > 0 { result.append(NSAttributedString(string: " ")) }
+            let attachment = NSTextAttachment()
+            attachment.image = image.withRenderingMode(.alwaysTemplate)
+            result.append(NSAttributedString(attachment: attachment))
+        }
+        return result
     }
 
     func makeConnectionsMenu(current: Int) -> UIMenu {

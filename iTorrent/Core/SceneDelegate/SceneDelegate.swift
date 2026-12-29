@@ -60,6 +60,7 @@ class SceneDelegate: MvvmSceneDelegate {
         // MARK: Controllers
         router.register(BaseHostingViewController<StoragePreferencesView>.self)
         router.register(BaseHostingViewController<LogsView<LogsViewModel>>.self)
+        router.register(BaseHostingViewController<HttpFilesView<HttpFilesViewModel>>.self)
 
         router.register(TorrentListViewController<TorrentListViewModel>.self)
         router.register(TorrentDetailsViewController<TorrentDetailsViewModel>.self)

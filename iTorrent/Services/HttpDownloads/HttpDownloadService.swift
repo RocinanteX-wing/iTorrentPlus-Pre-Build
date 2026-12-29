@@ -143,6 +143,7 @@ final class HttpDownloadService: @unchecked Sendable {
     func remove(_ id: UUID, deleteFiles: Bool) async throws { try await requireManager().remove(id, deleteFiles: deleteFiles) }
     func retry(_ id: UUID) async throws { try await requireManager().retry(id) }
     func setConnections(_ count: Int, for id: UUID) async throws { try await requireManager().setConnections(id, to: count) }
+    func setPriorities(_ value: DownloadPriorities, for id: UUID) async throws { try await requireManager().setPriorities(id, value) }
 
     /// Speed and time left, as the engine measures them.
     func statistics(for id: UUID) async -> DownloadStatistics? {
