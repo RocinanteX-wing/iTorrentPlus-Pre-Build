@@ -134,6 +134,11 @@ final class AppDiagnostics: @unchecked Sendable {
     private static func readSystemReports() async {
         let manager = MetricManager()
         for await report in manager.diagnosticReports {
+            if case .diskWriteException = report.result {
+                // Not a failure: iOS notes every app that writes over 1 GB in a day, which large downloads do.
+                Log.app.info("iOS noted heavy disk writing (over 1 GB in a day). Expected with large downloads; nothing was stopped.")
+                continue
+            }
             let kind: String
             switch report.result {
             case .crash: kind = "crash"
