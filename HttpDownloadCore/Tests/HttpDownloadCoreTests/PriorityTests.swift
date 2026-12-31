@@ -15,14 +15,20 @@ final class ChunkOrderTests: XCTestCase {
         ChunkOrder.pending(c, priorities: .init(sequential: sequential, firstAndLast: firstAndLast), connections: connections)
     }
 
-    func testWithoutPrioritiesPendingChunksGoInFileOrder() {
-        XCTAssertEqual(order(chunks(6, done: [1], inFlight: [2])), [0, 3, 4, 5])
+    func testWithoutPrioritiesTheFileFillsInSeveralPlaces() {
+        XCTAssertEqual(order(chunks(8), connections: 4), [0, 2, 4, 6, 1, 3, 5, 7], "one stretch per connection")
+        XCTAssertEqual(order(chunks(8, inFlight: [0, 4]), connections: 2), [1, 5, 2, 6, 3, 7])
+        XCTAssertEqual(order(chunks(8, inFlight: [1, 2]), connections: 2), [4, 5, 0, 6, 3, 7], "the idle stretch first, then evenly")
+        XCTAssertEqual(order(chunks(5, done: [1]), connections: 1), [0, 2, 3, 4])
     }
     func testFirstAndLastPutsBothEndsInFront() {
-        XCTAssertEqual(order(chunks(6), firstAndLast: true), [0, 5, 1, 2, 3, 4])
-        XCTAssertEqual(order(chunks(6, done: [0, 5]), firstAndLast: true), [1, 2, 3, 4])
+        XCTAssertEqual(Array(order(chunks(6), firstAndLast: true, connections: 1)), [0, 5, 1, 2, 3, 4])
+        XCTAssertEqual(order(chunks(6, done: [0, 5]), firstAndLast: true, connections: 1), [1, 2, 3, 4])
+        // A large file: two percent at each end, so that it can be seen on the bar and holds what a player reads first.
+        XCTAssertEqual(Array(order(chunks(289), firstAndLast: true).prefix(12)),
+                       [0, 288, 1, 287, 2, 286, 3, 285, 4, 284, 5, 283])
     }
-    func testSequentialStaysCloseToTheEarliestMissingChunk() {
+    func testSequentialFillsFromTheStartAndStaysClose() {
         XCTAssertEqual(order(chunks(20), sequential: true), [0, 1, 2, 3])
         XCTAssertEqual(order(chunks(20, done: [1, 2, 3], inFlight: [0]), sequential: true), [], "waits for the slow one")
         XCTAssertEqual(order(chunks(20, done: [0, 1, 2]), sequential: true), [3, 4, 5, 6])
