@@ -105,7 +105,7 @@ class PreferencesStorage: Resolvable {
 
     #if !os(tvOS)
     @UserDefaultItem("preferencesApplicationAppearance", .unspecified) var appAppearance: UIUserInterfaceStyle
-    @NSUserDefaultItem("preferencesTintColor", .accent) var tintColor: UIColor
+    @NSUserDefaultItem("preferencesTintColor", .systemPink) var tintColor: UIColor
     #endif
 
     @UserDefaultItem("preferencesNotificationsDownload", true) var isDownloadNotificationsEnabled: Bool
