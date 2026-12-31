@@ -138,7 +138,7 @@ struct HttpFilesView<VM: HttpFilesViewModel>: MvvmSwiftUIViewProtocol {
                 Button {
                     viewModel.openFolder()
                 } label: {
-                    Label("Open folder in Files", systemImage: "folder")
+                    Label("Open in Files", systemImage: "folder")
                 }
             }
         }
