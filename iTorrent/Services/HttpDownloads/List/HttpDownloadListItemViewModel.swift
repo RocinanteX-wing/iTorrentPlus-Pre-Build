@@ -82,7 +82,11 @@ extension HttpDownloadListItemViewModel {
     }
 
     func contextMenuConfiguration() -> UIContextMenuConfiguration {
-        UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+        let id = downloadID
+        // The same pop-up of the details screen as a torrent row; tapping it opens the screen.
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: {
+            HttpDownloadDetailsViewModel.resolveVC(with: id)
+        }) { [weak self] _ in
             guard let self, let record = self.record else { return nil }
             let pause = UIAction(title: %"details.pause", image: .init(systemName: "pause.fill"), attributes: record.status.httpCanPause ? [] : .hidden, handler: { [weak self] _ in
                 self?.pause()
