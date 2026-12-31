@@ -14,6 +14,7 @@ final class FakeServer: @unchecked Sendable {
     var knownLength = true
     var contentDisposition: String?
     var forcedStatuses: [Int] = []        // consumed one per chunk request: [503, 503] = two failures first
+    var forcedHeaders: [String: String] = [:]   // sent with them
     var connectionFailures = 0            // number of chunk requests that die with a network error
     private(set) var rangeLog: [ClosedRange<Int64>?] = []
 
@@ -68,7 +69,7 @@ final class FakeServer: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         rangeLog.append(spec.range)
         if connectionFailures > 0 { connectionFailures -= 1; return .connectionError }
-        if !forcedStatuses.isEmpty { return .response(HTTPResponseInfo(statusCode: forcedStatuses.removeFirst()), Data()) }
+        if !forcedStatuses.isEmpty { return .response(HTTPResponseInfo(statusCode: forcedStatuses.removeFirst(), headers: forcedHeaders), Data()) }
         var h = baseHeaders()
         let total = data.count
         if let range = spec.range, supportsRanges, !ignoreRangeForChunks {

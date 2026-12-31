@@ -26,6 +26,16 @@ public actor HttpDownloadManager {
     private var probeAttempts: [UUID: Int] = [:]
     private var restartIfChanged: Set<UUID> = []
     private var finishRestarts: [UUID: Int] = [:]
+    /// A download whose server asked for fewer requests. Not kept across restarts.
+    private struct Throttle {
+        var limit: Int                          // connections used for now
+        var wait: Task<Void, Never>?            // nothing new is asked for until this ends
+        var refusals = 0                        // waits in a row without a single piece arriving
+        var arrived = 0                         // pieces since the limit last changed
+    }
+    private var throttles: [UUID: Throttle] = [:]
+    /// Waits in a row after which a download gives up (about six minutes with the default waits).
+    static let maxRefusals = 10
     /// How a part left by an earlier version gets into the file (replaced by tests).
     private var partCopier: @Sendable (URL, URL, Int64) throws -> Void = { try HttpDownloadManager.copy($0, into: $1, at: $2) }
     func setPartCopier(_ copier: @escaping @Sendable (URL, URL, Int64) throws -> Void) { partCopier = copier }
@@ -201,7 +211,9 @@ public actor HttpDownloadManager {
 
     private func fillChunks(_ id: UUID) {
         guard let waiting = records[id], waiting.status == .downloading || waiting.status == .retrying else { return }
-        let free = waiting.connectionCount - (inFlight[id]?.count ?? 0)
+        if throttles[id]?.wait != nil { refreshStatus(id); return }
+        let allowed = min(waiting.connectionCount, throttles[id]?.limit ?? waiting.connectionCount)
+        let free = allowed - (inFlight[id]?.count ?? 0)
         guard free > 0, waiting.chunks.contains(where: { $0.phase == .pending && retryWait[LiveChunkKey(id: id, index: $0.index)] == nil })
         else { refreshStatus(id); return }
         guard ensureTarget(id), var r = records[id], let name = r.targetFilename else { return }
@@ -209,7 +221,7 @@ public actor HttpDownloadManager {
         var running = inFlight[id] ?? []
         var changed = false
         for i in ChunkOrder.pending(r.chunks, priorities: r.priorities ?? .init(), connections: r.connectionCount)
-        where running.count < r.connectionCount {
+        where running.count < allowed {
             let key = LiveChunkKey(id: id, index: r.chunks[i].index)
             if retryWait[key] != nil { continue }
             let spec = makeSpec(r, chunk: r.chunks[i], file: downloadsDirectory.appendingPathComponent(name))
@@ -321,7 +333,7 @@ public actor HttpDownloadManager {
 
     private func refreshStatus(_ id: UUID) {
         guard var r = records[id], r.status == .downloading || r.status == .retrying else { return }
-        let waiting = retryWait.keys.contains { $0.id == id }
+        let waiting = retryWait.keys.contains { $0.id == id } || throttles[id]?.wait != nil
         let desired: UnifiedStatus = ((inFlight[id]?.isEmpty ?? true) && waiting) ? .retrying : .downloading
         if desired != r.status { r.status = desired; records[id] = r; publish(force: true) }
     }
@@ -467,6 +479,7 @@ public actor HttpDownloadManager {
 
         switch verdict {
         case .accepted:
+            pieceArrived(id, connections: r.connectionCount)
             r.chunks[i].phase = .done; r.chunks[i].bytesReceived = size
             if chunk.isOpenEnded { r.chunks[i].end = size - 1; r.totalBytes = size }
             records[id] = r
@@ -482,7 +495,12 @@ public actor HttpDownloadManager {
         case .rangeMismatch(let why):
             retryChunk(id, index, reason: why, exhausted: .rangeUnreliable)
         case .retryable(let code):
-            retryChunk(id, index, reason: "server answered \(code)", exhausted: nil)
+            let asked = response.header("Retry-After")
+            if code == 429 || (code == 503 && asked != nil) {
+                serverBusy(id, index, code: code, retryAfter: asked.flatMap { RetryAfter.seconds(from: $0, now: clock.date()) })
+            } else {
+                retryChunk(id, index, reason: "server answered \(code)", exhausted: nil)
+            }
         case .failed(let code):
             failTerminal(id, "Unexpected server answer (\(code)).")
         }
@@ -528,6 +546,52 @@ public actor HttpDownloadManager {
             await self?.retryDelayElapsed(key)
         }
         refreshStatus(id); persistNow(); publish(force: true)
+    }
+
+    // MARK: a busy server
+
+    /// "Too many requests" is not a failure of the piece: it does not count against its attempts. Wait as long as the
+    /// server says (or longer each time when it does not), then go on with half the connections.
+    private func serverBusy(_ id: UUID, _ index: Int, code: Int, retryAfter: TimeInterval?) {
+        guard var r = records[id], let i = r.chunks.firstIndex(where: { $0.index == index }) else { return }
+        r.chunks[i].phase = .pending; r.chunks[i].bytesReceived = 0
+        records[id] = r
+        var throttle = throttles[id] ?? Throttle(limit: r.connectionCount)
+        // The requests that were already on their way are refused too; one wait covers them all.
+        guard throttle.wait == nil else { refreshStatus(id); return }
+
+        throttle.refusals += 1
+        guard throttle.refusals <= Self.maxRefusals else {
+            failTerminal(id, "The server keeps answering \(code) (too many requests). Try again later.")
+            return
+        }
+        throttle.limit = max(1, min(throttle.limit, r.connectionCount) / 2)
+        throttle.arrived = 0
+        let delay = min(max(retryAfter ?? min(60, pow(2, Double(throttle.refusals))), 1), 600)
+        throttle.wait = Task { [weak self] in
+            await self?.sleeper(delay)
+            if Task.isCancelled { return }
+            await self?.busyWaitElapsed(id)
+        }
+        throttles[id] = throttle
+        r.retryCount += 1
+        r.lastError = "Server is busy (\(code)): waiting \(Int(delay)) s, then \(throttle.limit) connection(s)"
+        records[id] = r
+        refreshStatus(id); persistNow(); publish(force: true)
+    }
+
+    private func busyWaitElapsed(_ id: UUID) {
+        throttles[id]?.wait = nil
+        schedule()
+    }
+
+    /// Pieces are arriving again: after every four, use one more connection, up to the chosen number.
+    private func pieceArrived(_ id: UUID, connections: Int) {
+        guard var throttle = throttles[id] else { return }
+        throttle.refusals = 0
+        throttle.arrived += 1
+        if throttle.arrived >= 4 { throttle.limit += 1; throttle.arrived = 0 }
+        throttles[id] = throttle.limit >= connections && throttle.wait == nil ? nil : throttle
     }
 
     private func retryDelayElapsed(_ key: LiveChunkKey) {
@@ -603,6 +667,7 @@ public actor HttpDownloadManager {
     private func stopWork(_ id: UUID) {
         transport.cancel(downloadID: id, chunk: nil)
         for key in retryWait.keys where key.id == id { retryWait[key]?.cancel(); retryWait[key] = nil }
+        throttles[id]?.wait?.cancel(); throttles[id] = nil
         inFlight[id] = []
         for key in tokens.keys where key.id == id { tokens[key] = nil }
         probeToken[id] = (probeToken[id] ?? 0) + 1

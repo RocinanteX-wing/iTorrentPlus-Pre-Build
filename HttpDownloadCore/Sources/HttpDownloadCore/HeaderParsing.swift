@@ -168,3 +168,16 @@ public enum UniqueFilename {
         return ext.isEmpty ? "\(base)-\(token)" : "\(base)-\(token).\(ext)"
     }
 }
+
+/// `Retry-After`: how long a server asks to be left alone, given in seconds or as a date.
+public enum RetryAfter {
+    public static func seconds(from header: String, now: Date) -> TimeInterval? {
+        let value = header.trimmingCharacters(in: .whitespaces)
+        if let number = Int(value) { return number >= 0 ? TimeInterval(number) : nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: value).map { max(0, $0.timeIntervalSince(now)) }
+    }
+}
