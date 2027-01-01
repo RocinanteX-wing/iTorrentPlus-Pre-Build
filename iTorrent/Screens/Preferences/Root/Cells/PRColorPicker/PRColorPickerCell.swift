@@ -56,7 +56,7 @@ private extension PRColorPickerCell {
 
                 switch color {
                 case .accent:
-                    UIApplication.shared.setAlternateIconName(nil)
+                    UIApplication.shared.setAlternateIconName("AppIcon-Orange")
                 case .systemBlue:
                     UIApplication.shared.setAlternateIconName("AppIcon-Blue")
                 case .systemIndigo:
@@ -64,11 +64,11 @@ private extension PRColorPickerCell {
                 case .systemPurple:
                     UIApplication.shared.setAlternateIconName("AppIcon-Purple")
                 case .systemPink:
-                    UIApplication.shared.setAlternateIconName("AppIcon-Pink")
+                    UIApplication.shared.setAlternateIconName(nil)      // the built-in icon is the pink one
                 case .systemRed:
                     UIApplication.shared.setAlternateIconName("AppIcon-Red")
                 case .systemOrange:
-                    UIApplication.shared.setAlternateIconName(nil)
+                    UIApplication.shared.setAlternateIconName("AppIcon-Orange")
                 case .systemYellow:
                     UIApplication.shared.setAlternateIconName("AppIcon-Yellow")
                 case .systemGreen:
