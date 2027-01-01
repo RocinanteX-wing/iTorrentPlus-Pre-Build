@@ -15,7 +15,7 @@
 [GitHub Button]: https://img.shields.io/badge/Download-GitHub-black?style=flat
 [GitHub Link]: https://github.com/XITRIX/iTorrent/releases 'Download from GitHub.'
 
-<img align="left" width="100" height="100" src="https://github.com/user-attachments/assets/0faf6075-273b-4b74-92d6-dccab7f4b964">
+<img align="left" width="100" height="100" src=".github/app-icon.png">
 
 
 # iTorrent - iOS Torrent client App
