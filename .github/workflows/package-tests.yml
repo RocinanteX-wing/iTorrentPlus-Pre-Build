@@ -1,7 +1,7 @@
-# Unit and integration tests for the two local Swift packages, plus an iOS compile of the HTTP engine.
+# Unit and integration tests for the local Swift packages, plus an iOS compile of the HTTP engine and the HLS package.
 # No secrets, no signing. Runs on pushes that touch the packages, or manually.
 
-name: Package tests (DownloadSupport, HttpDownloadCore)
+name: Package tests (DownloadSupport, HttpDownloadCore, HLSDownloadCore)
 
 on:
   workflow_dispatch:
@@ -10,6 +10,7 @@ on:
     paths:
       - "DownloadSupport/**"
       - "HttpDownloadCore/**"
+      - "HLSDownloadCore/**"
       - "tools/**"
       - ".github/workflows/package-tests.yml"
 
@@ -43,6 +44,10 @@ jobs:
         working-directory: DownloadSupport
         run: swift test 2>&1 | tee "$RUNNER_TEMP/downloadsupport-test.log"
 
+      - name: Test HLSDownloadCore
+        working-directory: HLSDownloadCore
+        run: swift test 2>&1 | tee "$RUNNER_TEMP/hlsdownloadcore-test.log"
+
       - name: Start local HTTP test server
         run: |
           set -euo pipefail
@@ -60,22 +65,31 @@ jobs:
           set -o pipefail
           swift test 2>&1 | tee "$RUNNER_TEMP/httpdownloadcore-test.log"
 
-      - name: Compile HttpDownloadCore for iOS (includes the background URLSession transport)
+      - name: Compile HttpDownloadCore for iOS
         working-directory: HttpDownloadCore
         run: |
           set -o pipefail
           xcodebuild build -scheme HttpDownloadCore -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/httpdownloadcore-ios.log" | tail -25
 
+      - name: Compile HLSDownloadCore for iOS
+        working-directory: HLSDownloadCore
+        run: |
+          set -o pipefail
+          xcodebuild build -scheme HLSDownloadCore -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/hlsdownloadcore-ios.log" | tail -25
+
       - name: Summary
         if: always()
         run: |
           {
             echo "### Package tests"
-            for f in downloadsupport-test httpdownloadcore-test; do
+            for f in downloadsupport-test httpdownloadcore-test hlsdownloadcore-test; do
               echo "- $f: $(grep -E 'Executed [0-9]+ tests' "$RUNNER_TEMP/$f.log" 2>/dev/null | tail -1 | sed 's/^[[:space:]]*//')"
             done
-            echo "- iOS compile: $(grep -E 'BUILD (SUCCEEDED|FAILED)' "$RUNNER_TEMP/httpdownloadcore-ios.log" 2>/dev/null | tail -1)"
+            for f in httpdownloadcore-ios hlsdownloadcore-ios; do
+              echo "- $f: $(grep -E 'BUILD (SUCCEEDED|FAILED)' "$RUNNER_TEMP/$f.log" 2>/dev/null | tail -1)"
+            done
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload logs
@@ -87,6 +101,8 @@ jobs:
             ${{ runner.temp }}/downloadsupport-test.log
             ${{ runner.temp }}/httpdownloadcore-test.log
             ${{ runner.temp }}/httpdownloadcore-ios.log
+            ${{ runner.temp }}/hlsdownloadcore-test.log
+            ${{ runner.temp }}/hlsdownloadcore-ios.log
             ${{ runner.temp }}/test-server.log
           if-no-files-found: warn
           retention-days: 14
